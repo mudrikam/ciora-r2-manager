@@ -453,34 +453,47 @@ export function FileBrowser({
       uploadingRef.current = true;
       setUploading(true);
       setUploadProgress({ done: 0, total: files.length, phase: "reading", key: "" });
+      // WebView2: File objects dari drop event hanya reliable di tick yang
+      // sama. Mulai SEMUA FileReader sekarang, sebelum await pertama.
+      const readers = files.map((f) => ({
+        name: f.name,
+        promise: new Promise<string>((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(String(r.result));
+          r.onerror = () => rej(r.error);
+          r.readAsDataURL(f);
+        }),
+      }));
       let ok = 0;
-      try {
-        for (let i = 0; i < files.length; i++) {
-          const f = files[i];
-          setUploadProgress({
-            done: i,
-            total: files.length,
-            phase: "reading",
-            key: f.name,
-          });
-          const dataUrl = await new Promise<string>((res, rej) => {
-            const r = new FileReader();
-            r.onload = () => res(String(r.result));
-            r.onerror = () => rej(r.error);
-            r.readAsDataURL(f);
-          });
-          await api.uploadFromUrl(settings, dataUrl, f.name, prefixRef.current);
+      let fail = 0;
+      for (let i = 0; i < readers.length; i++) {
+        setUploadProgress({
+          done: i,
+          total: readers.length,
+          phase: "reading",
+          key: readers[i].name,
+        });
+        try {
+          const dataUrl = await readers[i].promise;
+          await api.uploadFromUrl(settings, dataUrl, readers[i].name, prefixRef.current);
           ok++;
+        } catch (err) {
+          fail++;
+          toast("error", `${readers[i].name}: ${String(err)}`);
         }
-        toast("success", `${ok} file terupload.`);
-        await refreshAfterMutation(prefixRef.current);
-      } catch (err) {
-        toast("error", String(err));
-      } finally {
-        uploadingRef.current = false;
-        setUploading(false);
-        setUploadProgress(null);
       }
+      if (ok > 0) {
+        toast(
+          fail > 0 ? "error" : "success",
+          fail > 0
+            ? `${ok} terupload, ${fail} gagal.`
+            : `${ok} file terupload.`
+        );
+        await refreshAfterMutation(prefixRef.current);
+      }
+      uploadingRef.current = false;
+      setUploading(false);
+      setUploadProgress(null);
     };
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("dragleave", onDragLeave);
