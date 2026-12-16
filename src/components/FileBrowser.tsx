@@ -496,30 +496,69 @@ export function FileBrowser({
 
   const doMoveBatch = async () => {
     if (!confirm || confirm.kind !== "moveBatch") return;
-    const keys = confirm.keys;
-    const dst = moveTarget.trim().replace(/^\/+|\/+$/g, "");
-    if (!dst) {
-      toast("error", "Folder tujuan wajib diisi.");
-      return;
-    }
-    const dstPrefix = `${dst}/`;
-    if (keys.some((k) => k.startsWith(dstPrefix))) {
-      toast("error", "Tujuan overlap dengan folder terpilih.");
-      return;
-    }
     setBusy("__batch__");
     try {
-      for (const k of keys) {
-        const name = baseName(k);
-        if (k.endsWith("/")) {
-          await api.renamePrefix(settings, k, `${dstPrefix}${name}/`);
-        } else {
-          await api.renameObject(settings, k, `${dstPrefix}${name}`);
-        }
-      }
-      toast("success", `${keys.length} item dipindahkan ke /${dstPrefix}`);
+      const n = await moveKeys(confirm.keys, moveTarget.trim());
+      if (n > 0) toast("success", `${n} item dipindahkan.`);
+      else toast("error", "Tidak ada item yang bisa dipindahkan (tujuan sama/di dalam folder itu sendiri).");
       setConfirm(null);
       clearSelection();
+      await refresh(prefix);
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Pindahkan keys ke folder tujuan ("" = root bucket). Return jumlah yang pindah.
+  const moveKeys = async (keys: string[], dstRaw: string): Promise<number> => {
+    const dst = dstRaw.replace(/^\/+|\/+$/g, "");
+    const dstPrefix = dst ? `${dst}/` : "";
+    const movable = keys.filter(
+      (k) =>
+        dstPrefix !== k &&
+        // bukan lokasi yang sama
+        k !== dstPrefix + baseName(k) &&
+        // folder tidak didrop ke dalam dirinya / anaknya
+        !dstPrefix.startsWith(k)
+    );
+    for (const k of movable) {
+      const name = baseName(k);
+      if (k.endsWith("/")) {
+        await api.renamePrefix(settings, k, `${dstPrefix}${name}/`);
+      } else {
+        await api.renameObject(settings, k, `${dstPrefix}${name}`);
+      }
+    }
+    return movable.length;
+  };
+
+  // --- Drag & drop internal: pindah item ke folder / parent ---
+  const dragKeysRef = useRef<string[]>([]);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+
+  const onRowDragStart = (row: Row, e: React.DragEvent) => {
+    const keys =
+      selectedKeys.has(row.key) && selectedKeys.size > 1
+        ? Array.from(selectedKeys)
+        : [row.key];
+    dragKeysRef.current = keys;
+    e.dataTransfer.setData("application/x-r2-keys", JSON.stringify(keys));
+    e.dataTransfer.effectAllowed = "move";
+  };
+
+  const onDropInto = async (dstPrefix: string) => {
+    setDropTargetKey(null);
+    const keys = dragKeysRef.current;
+    if (keys.length === 0) return;
+    dragKeysRef.current = [];
+    setBusy("__batch__");
+    try {
+      const n = await moveKeys(keys, dstPrefix || "");
+      if (n > 0) toast("success", `${n} item dipindahkan.`);
+      else toast("error", "Tidak ada item yang pindah (tujuan sama/di dalam folder itu sendiri).");
+      if (dstPrefix !== prefix) clearSelection();
       await refresh(prefix);
     } catch (e) {
       toast("error", String(e));
@@ -637,8 +676,25 @@ export function FileBrowser({
             <span key={c.prefix} className="flex shrink-0 items-center gap-0.5">
               {i > 0 && <ChevronRight className="h-3 w-3 text-zinc-600" />}
               <button
-                className="rounded-full px-2 py-0.5 hover:bg-[#202024] hover:text-zinc-200"
+                className={cn(
+                  "rounded-full px-2 py-0.5 hover:bg-[#202024] hover:text-zinc-200",
+                  dropTargetKey === `crumb:${c.prefix}` && "bg-blue-950/60 text-zinc-100"
+                )}
                 onClick={() => setPrefix(c.prefix)}
+                onDragOver={(e) => {
+                  if (c.prefix === prefix) return; // lokasi sama, bukan target
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  setDropTargetKey(`crumb:${c.prefix}`);
+                }}
+                onDragLeave={() =>
+                  setDropTargetKey((k) => (k === `crumb:${c.prefix}` ? null : k))
+                }
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onDropInto(c.prefix);
+                }}
               >
                 {c.label}
               </button>
@@ -777,9 +833,26 @@ export function FileBrowser({
               return (
                 <button
                   key={key}
+                  draggable
+                  onDragStart={(e) => onRowDragStart(row, e)}
+                  onDragOver={(e) => {
+                    if (!isFolder) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    setDropTargetKey(key);
+                  }}
+                  onDragLeave={() => setDropTargetKey((k) => (k === key ? null : k))}
+                  onDrop={(e) => {
+                    if (!isFolder) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onDropInto(key);
+                  }}
                   className={cn(
                     "flex flex-col items-center gap-1.5 rounded-xl p-2 text-center hover:bg-[#202024]",
-                    selectedKeys.has(key) && "bg-blue-950"
+                    dropTargetKey === key && isFolder
+                      ? "bg-blue-950/60"
+                      : selectedKeys.has(key) && "bg-blue-950"
                   )}
                   onClick={(e) => handleSelect(row, i, e)}
                   onDoubleClick={() => {
@@ -814,11 +887,28 @@ export function FileBrowser({
           return (
             <div
               key={key}
+              draggable
+              onDragStart={(e) => onRowDragStart(row, e)}
+              onDragOver={(e) => {
+                if (!isFolder) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                setDropTargetKey(key);
+              }}
+              onDragLeave={() => setDropTargetKey((k) => (k === key ? null : k))}
+              onDrop={(e) => {
+                if (!isFolder) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onDropInto(key);
+              }}
               className={cn(
                 "group flex h-9 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[#202024]",
-                selectedKeys.has(key)
-                  ? "bg-blue-950"
-                  : selected?.key === key && "bg-[#202024]"
+                dropTargetKey === key && isFolder
+                  ? "bg-blue-950/60"
+                  : selectedKeys.has(key)
+                    ? "bg-blue-950"
+                    : selected?.key === key && "bg-[#202024]"
               )}
             >
               <button
