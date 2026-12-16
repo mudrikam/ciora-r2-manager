@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { IconFor } from "@/components/icons";
 import { api, type DirListing, type FileEntry } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { baseName, cn, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, setUiPref, uiPref } from "@/lib/utils";
+import { baseName, cn, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, parentPrefix as parentPrefixOf, setUiPref, uiPref } from "@/lib/utils";
 import { getCachedDir, setCachedDir, invalidateAll, thumbCache } from "@/lib/cache";
 import {
   ArrowLeft,
@@ -686,8 +686,9 @@ export function FileBrowser({
     const { row, name } = confirm;
     if (!name.trim()) return;
     const row2 = row as Row;
-    const oldName = baseName(row2.key);
-    const parentPrefix = row2.key.slice(0, row2.key.length - oldName.length);
+    // parentPrefix: gunakan helper (key folder berakhir "/", baseName
+    // membuang slash, slice manual menghasilkan prefix salah di root)
+    const parentPrefix = parentPrefixOf(row2.key);
     const newKey =
       parentPrefix + name.trim() + (row2.type === "folder" ? "/" : "");
     setBusy(row2.key);
