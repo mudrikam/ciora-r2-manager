@@ -280,6 +280,11 @@ export function FileBrowser({
 
   // Multi-select ala Explorer: click=solo, ctrl=toggle, shift=range
   const handleSelect = (row: Row, index: number, e: React.MouseEvent) => {
+    // Setelah selesai drag internal: klik pertama diabaikan
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (e.shiftKey && anchorRef.current >= 0) {
       const [from, to] = [
         Math.min(anchorRef.current, index),
@@ -423,89 +428,40 @@ export function FileBrowser({
   // HTML5 DnD internal jalan di WebView2), file dibaca sebagai data URL.
   const prefixRef = useRef(prefix);
   const uploadingRef = useRef(false);
+  const doUploadRef = useRef(doUpload);
   useEffect(() => {
     prefixRef.current = prefix;
-  }, [prefix]);
+    doUploadRef.current = doUpload;
+  });
 
+  // Drop file/folder dari OS Explorer: native Tauri (dragDropEnabled
+  // default true) memberikan PATH asli termasuk isi folder, langsung
+  // ke expand_paths + upload_files tanpa membaca byte di JS.
   useEffect(() => {
-    const isOsDrag = (e: DragEvent) =>
-      Array.from(e.dataTransfer?.types ?? []).includes("Files") &&
-      !Array.from(e.dataTransfer?.types ?? []).includes("application/x-r2-keys");
-    const onDragOver = (e: DragEvent) => {
-      if (!isOsDrag(e)) return;
-      e.preventDefault();
-      setDragOver(true);
-    };
-    const onDragLeave = (e: DragEvent) => {
-      if (!isOsDrag(e)) return;
-      if (e.relatedTarget === null) setDragOver(false);
-    };
-    const onDrop = async (e: DragEvent) => {
-      if (!isOsDrag(e)) return;
-      e.preventDefault();
-      setDragOver(false);
-      const files = Array.from(e.dataTransfer?.files ?? []);
-      if (files.length === 0) return;
-      if (uploadingRef.current) {
-        toast("error", "Upload sedang berjalan. Tunggu selesai.");
-        return;
-      }
-      uploadingRef.current = true;
-      setUploading(true);
-      setUploadProgress({ done: 0, total: files.length, phase: "reading", key: "" });
-      // WebView2: File objects dari drop event hanya reliable di tick yang
-      // sama. Mulai SEMUA FileReader sekarang, sebelum await pertama.
-      // ArrayBuffer mentah (bukan base64): transfer IPC ringan.
-      const readers = files.map((f) => ({
-        name: f.name,
-        promise: new Promise<ArrayBuffer>((res, rej) => {
-          const r = new FileReader();
-          r.onload = () => res(r.result as ArrayBuffer);
-          r.onerror = () => rej(r.error);
-          r.readAsArrayBuffer(f);
-        }),
-      }));
-      let ok = 0;
-      let fail = 0;
-      for (let i = 0; i < readers.length; i++) {
-        setUploadProgress({
-          done: i,
-          total: readers.length,
-          phase: "uploading",
-          key: readers[i].name,
-        });
-        try {
-          const buf = await readers[i].promise;
-          await api.uploadFileBytes(readers[i].name, prefixRef.current, buf);
-          ok++;
-        } catch (err) {
-          fail++;
-          toast("error", `${readers[i].name}: ${String(err)}`);
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    const t = async () => {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      if (disposed) return;
+      const win = getCurrentWindow();
+      unlisten = await win.onDragDropEvent((event) => {
+        if (event.payload.type === "over") {
+          setDragOver(true);
+        } else if (event.payload.type === "drop") {
+          setDragOver(false);
+          const paths = event.payload.paths;
+          if (paths && paths.length > 0) doUploadRef.current(paths);
+        } else {
+          setDragOver(false);
         }
-      }
-      if (ok > 0) {
-        toast(
-          fail > 0 ? "error" : "success",
-          fail > 0
-            ? `${ok} terupload, ${fail} gagal.`
-            : `${ok} file terupload.`
-        );
-        await refreshAfterMutation(prefixRef.current);
-      }
-      uploadingRef.current = false;
-      setUploading(false);
-      setUploadProgress(null);
+      });
     };
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", onDrop);
+    t();
     return () => {
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
+      disposed = true;
+      unlisten?.();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, refresh]);
+  }, []);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -673,38 +629,98 @@ export function FileBrowser({
     return movable.length;
   };
 
-  // --- Drag & drop internal: pindah item ke folder / parent ---
+  // --- Drag internal (pointer-based, bukan HTML5 DnD): pindah item ke
+  // folder / parent. HTML5 DnD diblok oleh native Tauri dragDrop. ---
   const dragKeysRef = useRef<string[]>([]);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+  const [dragGhost, setDragGhost] = useState<{ x: number; y: number; n: number } | null>(null);
+  const dragState = useRef<{
+    startX: number;
+    startY: number;
+    keys: string[];
+    active: boolean;
+    dst: string | null;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
 
-  const onRowDragStart = (row: Row, e: React.DragEvent) => {
-    const keys =
-      selectedKeys.has(row.key) && selectedKeys.size > 1
-        ? Array.from(selectedKeys)
-        : [row.key];
-    dragKeysRef.current = keys;
-    e.dataTransfer.setData("application/x-r2-keys", JSON.stringify(keys));
-    e.dataTransfer.effectAllowed = "move";
+  const beginPotentialDrag = (row: Row, e: React.PointerEvent) => {
+    if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey) return;
+    dragState.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      keys:
+        selectedKeys.has(row.key) && selectedKeys.size > 1
+          ? Array.from(selectedKeys)
+          : [row.key],
+      active: false,
+      dst: null,
+    };
   };
 
-  const onDropInto = async (dstPrefix: string) => {
-    setDropTargetKey(null);
-    const keys = dragKeysRef.current;
-    if (keys.length === 0) return;
-    dragKeysRef.current = [];
-    setBusy("__batch__");
-    try {
-      const n = await moveKeys(keys, dstPrefix || "");
-      if (n > 0) toast("success", `${n} item dipindahkan.`);
-      else toast("error", "Tidak ada item yang pindah (tujuan sama/di dalam folder itu sendiri).");
-      if (dstPrefix !== prefix) clearSelection();
-      await refreshAfterMutation(prefix);
-    } catch (e) {
-      toast("error", String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const st = dragState.current;
+      if (!st) return;
+      if (!st.active) {
+        if (Math.hypot(e.clientX - st.startX, e.clientY - st.startY) < 6) return;
+        st.active = true;
+        suppressClickRef.current = true;
+        dragKeysRef.current = st.keys;
+        document.body.style.userSelect = "none";
+      }
+      setDragGhost({ x: e.clientX, y: e.clientY, n: st.keys.length });
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const t = el?.closest("[data-dropkey],[data-dropprefix]") as HTMLElement | null;
+      let dst: string | null = null;
+      let key: string | null = null;
+      if (t?.dataset.dropkey) {
+        dst = t.dataset.dropkey;
+        key = t.dataset.dropkey;
+      } else if (t?.dataset.dropprefix && t.dataset.dropprefix !== prefixRef.current) {
+        dst = t.dataset.dropprefix;
+        key = `crumb:${t.dataset.dropprefix}`;
+      }
+      st.dst = dst;
+      setDropTargetKey(key);
+    };
+    const onUp = () => {
+      const st = dragState.current;
+      dragState.current = null;
+      document.body.style.userSelect = "";
+      setDragGhost(null);
+      setDropTargetKey(null);
+      if (!st || !st.active) return;
+      if (!st.dst) return;
+      const dst = st.dst;
+      window.setTimeout(() => {
+        void (async () => {
+          setBusy("__batch__");
+          try {
+            const n = await moveKeys(st.keys, dst || "");
+            if (n > 0) toast("success", `${n} item dipindahkan.`);
+            else toast("error", "Tidak ada item yang pindah (tujuan sama/di dalam folder itu sendiri).");
+            if (dst !== prefixRef.current) clearSelection();
+            await refreshAfterMutation(prefixRef.current);
+          } catch (err) {
+            toast("error", String(err));
+          } finally {
+            setBusy(null);
+          }
+        })();
+      }, 0);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moveKeys, refreshAfterMutation, clearSelection]);
+
+  // --- Drag & drop internal: pointer-based (lihat blok pointer di atas) ---
+  // dragKeysRef / dropTargetKey / beginPotentialDrag / moveKeys dipakai
+  // lintas handler pointer dan dialog pindahkan.
 
   const askDelete = async (row: Row) => {
     setSelected(row);
@@ -871,21 +887,8 @@ export function FileBrowser({
                   "rounded-full px-2 py-0.5 hover:bg-[#202024] hover:text-zinc-200",
                   dropTargetKey === `crumb:${c.prefix}` && "bg-blue-950/60 text-zinc-100"
                 )}
+                data-dropprefix={c.prefix}
                 onClick={() => setPrefix(c.prefix)}
-                onDragOver={(e) => {
-                  if (c.prefix === prefix) return; // lokasi sama, bukan target
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  setDropTargetKey(`crumb:${c.prefix}`);
-                }}
-                onDragLeave={() =>
-                  setDropTargetKey((k) => (k === `crumb:${c.prefix}` ? null : k))
-                }
-                onDrop={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onDropInto(c.prefix);
-                }}
               >
                 {c.label}
               </button>
@@ -1042,21 +1045,8 @@ export function FileBrowser({
               return (
                 <button
                   key={key}
-                  draggable
-                  onDragStart={(e) => onRowDragStart(row, e)}
-                  onDragOver={(e) => {
-                    if (!isFolder) return;
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    setDropTargetKey(key);
-                  }}
-                  onDragLeave={() => setDropTargetKey((k) => (k === key ? null : k))}
-                  onDrop={(e) => {
-                    if (!isFolder) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onDropInto(key);
-                  }}
+                  data-dropkey={isFolder ? key : undefined}
+                  onPointerDown={(e) => beginPotentialDrag(row, e)}
                   className={cn(
                     "flex flex-col items-center gap-1.5 rounded-xl p-2 text-center hover:bg-[#202024]",
                     dropTargetKey === key && isFolder
@@ -1097,21 +1087,8 @@ export function FileBrowser({
           return (
             <div
               key={key}
-              draggable
-              onDragStart={(e) => onRowDragStart(row, e)}
-              onDragOver={(e) => {
-                if (!isFolder) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                setDropTargetKey(key);
-              }}
-              onDragLeave={() => setDropTargetKey((k) => (k === key ? null : k))}
-              onDrop={(e) => {
-                if (!isFolder) return;
-                e.preventDefault();
-                e.stopPropagation();
-                onDropInto(key);
-              }}
+              data-dropkey={isFolder ? key : undefined}
+              onPointerDown={(e) => beginPotentialDrag(row, e)}
               className={cn(
                 "group flex h-9 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[#202024]",
                 dropTargetKey === key && isFolder
@@ -1385,6 +1362,16 @@ export function FileBrowser({
               </button>
             ));
           })()}
+        </div>
+      )}
+
+      {/* Ghost drag internal */}
+      {dragGhost && (
+        <div
+          className="pointer-events-none fixed z-[95] rounded-full bg-blue-600 px-3 py-1.5 text-xs font-medium text-white shadow-2xl"
+          style={{ left: dragGhost.x + 12, top: dragGhost.y + 12 }}
+        >
+          {dragGhost.n > 1 ? `${dragGhost.n} item` : "Pindah"}
         </div>
       )}
 
