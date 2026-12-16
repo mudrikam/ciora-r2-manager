@@ -633,7 +633,7 @@ export function FileBrowser({
   // folder / parent. HTML5 DnD diblok oleh native Tauri dragDrop. ---
   const dragKeysRef = useRef<string[]>([]);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
-  const [dragGhost, setDragGhost] = useState<{ x: number; y: number; n: number } | null>(null);
+  const [dragGhost, setDragGhost] = useState<{ x: number; y: number; n: number; key: string } | null>(null);
   const dragState = useRef<{
     startX: number;
     startY: number;
@@ -668,7 +668,7 @@ export function FileBrowser({
         dragKeysRef.current = st.keys;
         document.body.style.userSelect = "none";
       }
-      setDragGhost({ x: e.clientX, y: e.clientY, n: st.keys.length });
+      setDragGhost({ x: e.clientX, y: e.clientY, n: st.keys.length, key: st.keys[0] });
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const t = el?.closest("[data-dropkey],[data-dropprefix]") as HTMLElement | null;
       let dst: string | null = null;
@@ -1365,13 +1365,13 @@ export function FileBrowser({
         </div>
       )}
 
-      {/* Ghost drag internal */}
+      {/* Ghost drag internal: thumbnail + badge jumlah */}
       {dragGhost && (
         <div
-          className="pointer-events-none fixed z-[95] rounded-full bg-blue-600 px-3 py-1.5 text-xs font-medium text-white shadow-2xl"
+          className="pointer-events-none fixed z-[95]"
           style={{ left: dragGhost.x + 12, top: dragGhost.y + 12 }}
         >
-          {dragGhost.n > 1 ? `${dragGhost.n} item` : "Pindah"}
+          <DragGhostCard settings={settings} objKey={dragGhost.key} n={dragGhost.n} />
         </div>
       )}
 
@@ -1751,6 +1751,67 @@ function phaseLabel(phase: string): string {
     default:
       return phase;
   }
+}
+
+// Ghost kartu saat drag internal: thumbnail item utama + badge jumlah.
+function DragGhostCard({
+  settings,
+  objKey,
+  n,
+}: {
+  settings: Settings;
+  objKey: string;
+  n: number;
+}) {
+  const [src, setSrc] = useState<string | null>(() => thumbCache.get(objKey) ?? null);
+  const name = baseName(objKey);
+
+  useEffect(() => {
+    if (src || !isImage(name)) return;
+    let alive = true;
+    (async () => {
+      try {
+        const b64 = await api.getObjectData(settings, objKey);
+        const l = objKey.toLowerCase();
+        const ct = l.endsWith(".png")
+          ? "image/png"
+          : l.endsWith(".webp")
+            ? "image/webp"
+            : l.endsWith(".avif")
+              ? "image/avif"
+              : l.endsWith(".gif")
+                ? "image/gif"
+                : l.endsWith(".bmp")
+                  ? "image/bmp"
+                  : "image/jpeg";
+        const data = `data:${ct};base64,${b64}`;
+        thumbCache.set(objKey, data);
+        if (alive) setSrc(data);
+      } catch {
+        // thumbnail gagal: tampilkan icon saja
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [settings, objKey, src, name]);
+
+  return (
+    <div className="relative">
+      <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl bg-[#0f0f12] shadow-2xl ring-2 ring-blue-500/60">
+        {src ? (
+          <img src={src} alt="" className="h-full w-full object-cover" draggable={false} />
+        ) : (
+          <IconFor name={name} folder={objKey.endsWith("/")} />
+        )}
+      </div>
+      {n > 1 && (
+        <span className="absolute -bottom-1.5 -right-1.5 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-lg">
+          {n}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function RowActions({
