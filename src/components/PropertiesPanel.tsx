@@ -180,6 +180,24 @@ export function PropertiesPanel({
           </div>
 
           <div className="flex flex-col gap-2.5">
+            {url && (
+              <div className="flex flex-col gap-1">
+                <span className="text-[10px] uppercase tracking-wide text-zinc-500">
+                  Public URL
+                </span>
+                <a
+                  href={url}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openUrl(url).catch(() => toast("error", "Gagal membuka browser."));
+                  }}
+                  className="break-all rounded-lg bg-[#0f0f12] px-2.5 py-1.5 font-mono text-[10px] text-blue-400 hover:text-blue-300"
+                  title={url}
+                >
+                  {url}
+                </a>
+              </div>
+            )}
             <Field label="Key" value={target.key} mono />
             <Field label="Ukuran" value={humanSize(head.size)} />
             <Field label="Terakhir diubah" value={fmtEpoch(head.lastModified)} />
