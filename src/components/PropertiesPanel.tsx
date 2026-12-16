@@ -3,8 +3,8 @@ import { Button, Input, Spinner } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { api, type ObjectHead, type PrefixStats } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { baseName, fmtEpoch, humanSize, publicUrl } from "@/lib/utils";
-import { Copy, ExternalLink, KeyRound, Link, Pencil, Trash2 } from "lucide-react";
+import { baseName, fmtEpoch, formatUrl, formatUrlMd, humanSize } from "@/lib/utils";
+import { Copy, ExternalLink, FileText, KeyRound, Link, Pencil, Trash2 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 type Target =
@@ -72,7 +72,11 @@ export function PropertiesPanel({
     );
   }
 
-  const url = publicUrl(settings.publicBaseUrl, target.key);
+  const url = formatUrl(
+    settings.urlFormat || "{base}/{key}",
+    settings.publicBaseUrl,
+    target.key
+  );
 
   const copy = (text: string, label: string) => {
     navigator.clipboard.writeText(text).then(
@@ -111,13 +115,34 @@ export function PropertiesPanel({
 
           <div className="flex shrink-0 items-center gap-1">
             <button
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white hover:bg-blue-500"
               onClick={() => copy(url || target.key, url ? "URL" : "Key")}
               aria-label="Copy Public URL"
               title="Copy Public URL"
             >
               <Link className="h-3.5 w-3.5" />
             </button>
+            {url && (
+              <button
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(
+                      formatUrlMd(
+                        settings.urlFormat || "{base}/{key}",
+                        settings.publicBaseUrl,
+                        target.key
+                      )
+                    )
+                    .then(() => toast("success", "Markdown disalin."))
+                    .catch(() => toast("error", "Gagal menyalin."))
+                }
+                aria-label="Copy Markdown"
+                title="Copy Markdown"
+              >
+                <FileText className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
               onClick={() => copy(target.key, "Key")}

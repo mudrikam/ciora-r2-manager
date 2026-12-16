@@ -100,6 +100,18 @@ pub struct ProgressEvent {
     pub key: String,
     pub uploaded: u64,
     pub total: u64,
+    pub phase: String,
+}
+
+// Akses pub untuk modul upload_source
+pub use ProgressEvent as ProgressEventPub;
+
+pub fn client_for(s: &Settings) -> Result<Client, String> {
+    client(s)
+}
+
+pub fn friendly_pub<E: std::fmt::Display>(e: &aws_sdk_s3::error::SdkError<E>) -> String {
+    friendly(e)
 }
 
 fn fmt_time(t: &aws_smithy_types::DateTime) -> Option<String> {
@@ -230,6 +242,22 @@ pub async fn prefix_stats(s: &Settings, prefix: &str) -> Result<PrefixStats, Str
     })
 }
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static CANCEL_FLAG: AtomicBool = AtomicBool::new(false);
+
+pub fn request_cancel() {
+    CANCEL_FLAG.store(true, Ordering::SeqCst);
+}
+
+fn reset_cancel() {
+    CANCEL_FLAG.store(false, Ordering::SeqCst);
+}
+
+fn is_cancelled() -> bool {
+    CANCEL_FLAG.load(Ordering::SeqCst)
+}
+
 pub async fn upload_files(
     s: &Settings,
     items: &[UploadItem],
@@ -239,7 +267,21 @@ pub async fn upload_files(
     let c = client(s)?;
     let do_convert = s.auto_convert != crate::settings::ConvertFormat::Off;
     let needs_scale = (s.auto_scale - 1.0).abs() > f64::EPSILON;
-    for item in items {
+    reset_cancel();
+    for (i, item) in items.iter().enumerate() {
+        if is_cancelled() {
+            use tauri::Emitter;
+            let _ = app.emit(
+                "upload-progress",
+                ProgressEvent {
+                    key: String::new(),
+                    uploaded: i as u64,
+                    total: items.len() as u64,
+                    phase: "cancelled".into(),
+                },
+            );
+            return Err("Upload dibatalkan.".into());
+        }
         let mut key = item.key.clone();
         let mut ct = mime_guess::from_path(&item.path)
             .first_raw()
@@ -248,7 +290,16 @@ pub async fn upload_files(
         let body: ByteStream = if (do_convert || needs_scale)
             && crate::convert::is_image_path(&item.path)
         {
-            // Baca file, convert/scale in-memory, upload hasilnya.
+            use tauri::Emitter;
+            let _ = app.emit(
+                "upload-progress",
+                ProgressEvent {
+                    key: key.clone(),
+                    uploaded: i as u64,
+                    total: items.len() as u64,
+                    phase: "converting".into(),
+                },
+            );
             let raw = tokio::fs::read(&item.path)
                 .await
                 .map_err(|e| format!("Baca file gagal: {e}"))?;
@@ -267,6 +318,16 @@ pub async fn upload_files(
         } else {
             ByteStream::from_path(&item.path).await.map_err(|e| e.to_string())?
         };
+        use tauri::Emitter;
+        let _ = app.emit(
+            "upload-progress",
+            ProgressEvent {
+                key: key.clone(),
+                uploaded: i as u64,
+                total: items.len() as u64,
+                phase: "uploading".into(),
+            },
+        );
         c.put_object()
             .bucket(s.bucket.trim())
             .key(&key)
@@ -275,13 +336,13 @@ pub async fn upload_files(
             .send()
             .await
             .map_err(|e| friendly(&e))?;
-        use tauri::Emitter;
         let _ = app.emit(
             "upload-progress",
             ProgressEvent {
                 key: key.clone(),
-                uploaded: item.size,
-                total: item.size,
+                uploaded: (i + 1) as u64,
+                total: items.len() as u64,
+                phase: "uploaded".into(),
             },
         );
     }
@@ -381,6 +442,7 @@ pub async fn rename_prefix(
                 key: k.clone(),
                 uploaded: (i + 1) as u64,
                 total: n,
+                phase: "renaming".into(),
             },
         );
     }

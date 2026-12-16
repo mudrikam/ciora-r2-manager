@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { SettingsView } from "@/components/SettingsView";
 import { FileBrowser } from "@/components/FileBrowser";
 import { PropertiesPanel } from "@/components/PropertiesPanel";
@@ -6,7 +7,9 @@ import { ToastHost, toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { setUiPref, uiPref } from "@/lib/utils";
 import type { Settings } from "@/lib/types";
-import { AppWindow } from "lucide-react";
+import { AppWindow, Settings as SettingsIcon } from "lucide-react";
+import logoUrl from "@/assets/logo.png";
+import { Button } from "@/components/ui";
 
 type View = "loading" | "settings" | "browser";
 type Target =
@@ -22,6 +25,7 @@ export default function App() {
     const saved = uiPref<number>("panelWidth");
     return saved && saved >= 320 ? saved : 380;
   });
+  const [appVersion, setAppVersion] = useState("");
 
   useEffect(() => {
     setUiPref("panelWidth", panelWidth);
@@ -33,6 +37,12 @@ export default function App() {
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    getVersion()
+      .then(setAppVersion)
+      .catch(() => setAppVersion("0.1.0"));
   }, []);
 
   useEffect(() => {
@@ -95,11 +105,32 @@ export default function App() {
 
   return (
     <div className="flex h-screen flex-col">
+      {/* Header brand */}
+      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-zinc-800 px-4">
+        <img src={logoUrl} alt="Logo" className="h-7 w-7 object-contain" />
+        <span className="text-sm font-semibold text-zinc-100">
+          Ciora R2 Manager
+        </span>
+        {appVersion && (
+          <span className="rounded-full bg-[#27272a] px-2 py-0.5 text-[10px] font-medium text-zinc-500">
+            v{appVersion}
+          </span>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            Connected
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => setView("settings")}>
+            <SettingsIcon className="h-3.5 w-3.5" />
+            Settings
+          </Button>
+        </div>
+      </div>
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
           <FileBrowser
             settings={settings}
-            onOpenSettings={() => setView("settings")}
             onSelect={setTarget}
           />
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Input, Label, Spinner } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { formatUrl } from "@/lib/utils";
 import { defaultSettings, CONVERT_OPTIONS, SCALE_OPTIONS, type ConvertFormat, type Settings } from "@/lib/types";
 import {
   ArrowLeft,
@@ -125,6 +126,7 @@ export function SettingsView({
           endpoint: String(data.endpoint ?? ""),
           region: String(data.region ?? "auto") || "auto",
           publicBaseUrl: String(data.publicBaseUrl ?? data.public_base_url ?? ""),
+          urlFormat: String(data.urlFormat ?? data.url_format ?? "{base}/{key}") || "{base}/{key}",
           autoConvert: conv,
           autoScale: Number.isFinite(scaleRaw) && scaleRaw > 0 ? scaleRaw : 1,
         };
@@ -283,6 +285,23 @@ export function SettingsView({
         <div className="grid gap-1.5">
           <Label>Public Base URL (opsional)</Label>
           <PasteInput value={s.publicBaseUrl} onChange={set("publicBaseUrl")} placeholder="https://bucket.example.com" />
+        </div>
+        <div className="grid gap-1.5">
+          <Label>URL Format (custom template)</Label>
+          <PasteInput
+            value={s.urlFormat}
+            onChange={set("urlFormat")}
+            placeholder="{base}/{key}"
+          />
+          <p className="text-[10px] leading-relaxed text-zinc-500">
+            Variabel: {"{base}"} Public Base URL, {"{key}"} key asli, {"{urlkey}"} key ter-encode, {"{name}"} nama file, {"{ext}"} ekstensi.
+            Default {"{base}/{key}"}.
+          </p>
+          {s.publicBaseUrl && (
+            <p className="break-all font-mono text-[10px] text-emerald-400/80">
+              Contoh: {formatUrl(s.urlFormat || "{base}/{key}", s.publicBaseUrl, "folder/gambar saya.png")}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-[#18181b] p-5">

@@ -10,6 +10,7 @@ export type Settings = {
   publicBaseUrl: string;
   autoConvert: ConvertFormat;
   autoScale: number;
+  urlFormat: string;
 };
 
 export const defaultSettings: Settings = {
@@ -22,7 +23,16 @@ export const defaultSettings: Settings = {
   publicBaseUrl: "",
   autoConvert: "off",
   autoScale: 1,
+  urlFormat: "{base}/{key}",
 };
+
+export const URL_FORMAT_VARIABLES: { token: string; desc: string }[] = [
+  { token: "{base}", desc: "Public Base URL tanpa trailing slash" },
+  { token: "{key}", desc: "Key objek apa adanya" },
+  { token: "{urlkey}", desc: "Key ter-URL-encode (slash tetap)" },
+  { token: "{name}", desc: "Nama file saja" },
+  { token: "{ext}", desc: "Ekstensi tanpa titik" },
+];
 
 export const SCALE_OPTIONS = [
   { value: 0.25, label: "0.25x" },

@@ -63,3 +63,21 @@ export function publicUrl(base: string, key: string): string {
   const enc = key.split("/").map(encodeURIComponent).join("/");
   return base.replace(/\/+$/, "") + "/" + enc;
 }
+
+// Format URL custom via template: {base} {key} {urlkey} {name} {ext}
+export function formatUrl(tpl: string, base: string, key: string): string {
+  const name = baseName(key);
+  const ext = (name.slice(name.lastIndexOf(".") + 1) || "").toLowerCase();
+  const urlkey = key.split("/").map(encodeURIComponent).join("/");
+  return tpl
+    .replaceAll("{base}", base.replace(/\/+$/, ""))
+    .replaceAll("{urlkey}", urlkey)
+    .replaceAll("{key}", key)
+    .replaceAll("{name}", name)
+    .replaceAll("{ext}", ext);
+}
+
+// Markdown format: [nama](url)
+export function formatUrlMd(tpl: string, base: string, key: string): string {
+  return `[${baseName(key)}](${formatUrl(tpl, base, key)})`;
+}

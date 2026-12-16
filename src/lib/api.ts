@@ -32,6 +32,13 @@ export const api = {
     invoke<void>("update_metadata", { s, key, contentType, cacheControl }),
   getObjectData: (s: Settings, key: string) =>
     invoke<string>("get_object_data", { s, key }),
+  uploadFromUrl: (s: Settings, source: string, name?: string, prefix = "") =>
+    invoke<string>("upload_from_url", { s, source, name, prefix }),
+  cancelUpload: () => invoke<void>("cancel_upload"),
+  parseClipboardText: (text: string) =>
+    invoke<{ source: string; name?: string } | null>("parse_clipboard_text", {
+      text,
+    }),
   expandPaths: (paths: string[], prefix: string) =>
     invoke<UploadItem[]>("expand_paths", { paths, prefix }),
 };

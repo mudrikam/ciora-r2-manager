@@ -52,6 +52,7 @@ pub struct Settings {
     pub endpoint: String,
     pub region: String,
     pub public_base_url: String,
+    pub url_format: String,
     pub auto_convert: ConvertFormat,
     pub auto_scale: f64,
 }
@@ -66,6 +67,7 @@ impl Default for Settings {
             endpoint: String::new(),
             region: "auto".into(),
             public_base_url: String::new(),
+            url_format: "{base}/{key}".into(),
             auto_convert: ConvertFormat::Off,
             auto_scale: 1.0,
         }
@@ -126,6 +128,14 @@ pub fn load() -> Result<Settings, String> {
                 }
             };
             s.public_base_url = get("public_base_url");
+            s.url_format = {
+                let f = get("url_format");
+                if f.is_empty() {
+                    "{base}/{key}".into()
+                } else {
+                    f
+                }
+            };
             s.auto_convert = ConvertFormat::from_str_loose(&get("auto_convert"));
             let sc = get("auto_scale").parse::<f64>().unwrap_or(1.0);
             s.auto_scale = if sc > 0.0 { sc } else { 1.0 };
@@ -144,6 +154,7 @@ pub fn save(s: &Settings) -> Result<(), String> {
         "endpoint": s.endpoint,
         "region": s.region,
         "public_base_url": s.public_base_url,
+        "url_format": s.url_format,
         "auto_convert": s.auto_convert.as_str(),
         "auto_scale": s.auto_scale,
     });

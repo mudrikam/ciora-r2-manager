@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { IconFor } from "@/components/icons";
 import { api, type DirListing, type FileEntry } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { baseName, cn, fmtEpoch, humanSize, publicUrl, setUiPref, uiPref } from "@/lib/utils";
+import { baseName, cn, fmtEpoch, formatUrl, formatUrlMd, humanSize, setUiPref, uiPref } from "@/lib/utils";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -18,6 +18,12 @@ import {
   MoreHorizontal,
   List,
   FolderOpen,
+  FileText,
+  ClipboardPaste,
+  Download,
+  Files,
+  HardDrive,
+  Check,
   Pencil,
   RefreshCw,
   Search,
@@ -46,11 +52,9 @@ function isImage(name: string) {
 
 export function FileBrowser({
   settings,
-  onOpenSettings,
   onSelect,
 }: {
   settings: Settings;
-  onOpenSettings: () => void;
   onSelect: (t: { type: "file" | "folder"; key: string } | null) => void;
 }) {
   const [prefix, setPrefix] = useState(() => uiPref<string>("prefix") ?? "");
@@ -63,13 +67,55 @@ export function FileBrowser({
   const [uploadProgress, setUploadProgress] = useState<{
     done: number;
     total: number;
+    phase: string;
+    key: string;
   } | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [busy, setBusy] = useState<string | null>(null); // key row yang sedang diproses
   const [dragOver, setDragOver] = useState(false);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [selected, setSelected] = useState<Row | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const anchorRef = useRef<number>(-1); // index terakhir klik untuk shift-range
   const [gridMode, setGridMode] = useState(() => uiPref<boolean>("gridMode") ?? false);
+  const [urlDialog, setUrlDialog] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [urlUploading, setUrlUploading] = useState(false);
+  const [conflictResolve, setConflictResolve] = useState<{
+    names: string[];
+    count: number;
+    resolve: (c: "overwrite" | "increment" | "cancel") => void;
+  } | null>(null);
+
+  const doUploadFromUrl = async (source: string) => {
+    if (!source.trim()) return;
+    setUrlUploading(true);
+    try {
+      const key = await api.uploadFromUrl(settings, source.trim(), undefined, prefixRef.current);
+      toast("success", `Terupload: ${key}`);
+      setUrlDialog(false);
+      setUrlInput("");
+      await refresh(prefixRef.current);
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setUrlUploading(false);
+    }
+  };
+
+  const uploadFromClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      const parsed = await api.parseClipboardText(text);
+      if (!parsed) {
+        toast("error", "Clipboard tidak berisi URL/data gambar yang valid.");
+        return;
+      }
+      await doUploadFromUrl(parsed.source);
+    } catch {
+      toast("error", "Tidak bisa membaca clipboard.");
+    }
+  };
 
   // Persist preferensi UI setiap berubah
   useEffect(() => {
@@ -99,18 +145,25 @@ export function FileBrowser({
 
   useEffect(() => {
     refresh(prefix);
+    setSelectedKeys(new Set());
+    setSelected(null);
   }, [prefix, refresh]);
 
   useEffect(() => {
-    const un = listen<{ key: string; uploaded: number; total: number }>(
-      "upload-progress",
-      (e) => {
-        setUploadProgress((prev) => {
-          const done = (prev?.done ?? 0) + 1;
-          return { done, total: e.payload.total > 1 ? e.payload.total : prev?.total ?? 1 };
-        });
-      }
-    );
+    const un = listen<{
+      key: string;
+      uploaded: number;
+      total: number;
+      phase: string;
+    }>("upload-progress", (e) => {
+      const p = e.payload;
+      setUploadProgress((prev) => ({
+        done: p.phase === "uploaded" ? p.uploaded : (prev?.done ?? 0),
+        total: p.total,
+        phase: p.phase,
+        key: p.key,
+      }));
+    });
     return () => {
       un.then((f) => f());
     };
@@ -158,6 +211,44 @@ export function FileBrowser({
   const parent = () =>
     prefix.slice(0, prefix.slice(0, -1).lastIndexOf("/") + 1);
 
+  // Multi-select ala Explorer: click=solo, ctrl=toggle, shift=range
+  const handleSelect = (row: Row, index: number, e: React.MouseEvent) => {
+    if (e.shiftKey && anchorRef.current >= 0) {
+      const [from, to] = [
+        Math.min(anchorRef.current, index),
+        Math.max(anchorRef.current, index),
+      ];
+      const next = new Set<string>();
+      for (let i = from; i <= to; i++) {
+        if (rows[i]) next.add(rows[i].key);
+      }
+      setSelectedKeys(next);
+    } else if (e.ctrlKey || e.metaKey) {
+      const next = new Set(selectedKeys);
+      if (next.has(row.key)) next.delete(row.key);
+      else next.add(row.key);
+      setSelectedKeys(next);
+      anchorRef.current = index;
+    } else {
+      setSelectedKeys(new Set([row.key]));
+      anchorRef.current = index;
+    }
+    setSelected(row);
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      onSelect(
+        row.type === "folder"
+          ? { type: "folder", key: row.key }
+          : { type: "file", key: row.key }
+      );
+      if (row.type === "folder") setPrefix(row.key);
+    }
+  };
+
+  const clearSelection = () => {
+    setSelectedKeys(new Set());
+    setSelected(null);
+  };
+
   const doUpload = async (paths: string[]) => {
     if (paths.length === 0) return;
     if (uploadingRef.current) {
@@ -166,10 +257,45 @@ export function FileBrowser({
     }
     uploadingRef.current = true;
     setUploading(true);
-    setUploadProgress({ done: 0, total: paths.length });
+    setUploadProgress({ done: 0, total: paths.length, phase: "checking", key: "" });
     try {
       const items = await api.expandPaths(paths, prefixRef.current);
-      setUploadProgress({ done: 0, total: items.length });
+      setUploadProgress({ done: 0, total: items.length, phase: "checking", key: "" });
+
+      // Conflict check: cek tiap key sudah ada?
+      const conflicts: string[] = [];
+      for (const it of items) {
+        try {
+          await api.headObject(settings, it.key);
+          conflicts.push(it.key);
+        } catch {
+          // tidak ada = bebas
+        }
+      }
+
+      // Resolve conflicts via dialog (jika ada)
+      if (conflicts.length > 0) {
+        const choice = await resolveConflicts(
+          conflicts.map((k) => baseName(k)),
+          conflicts.length
+        );
+        if (choice === "cancel") {
+          setUploadProgress(null);
+          setUploading(false);
+          uploadingRef.current = false;
+          return;
+        }
+        if (choice === "increment") {
+          for (const it of items) {
+            if (conflicts.includes(it.key)) {
+              it.key = incrementKey(it.key);
+            }
+          }
+        }
+        // "overwrite": biarkan key apa adanya
+      }
+
+      setUploadProgress({ done: 0, total: items.length, phase: "preparing", key: "" });
       await api.uploadFiles(settings, items);
       toast("success", `${items.length} file terupload.`);
       await refresh(prefixRef.current);
@@ -181,6 +307,19 @@ export function FileBrowser({
       setUploadProgress(null);
     }
   };
+
+  const resolveConflicts = (names: string[], count: number): Promise<"overwrite" | "increment" | "cancel"> =>
+    new Promise((resolve) => {
+      setConflictResolve({ names, count, resolve });
+    });
+
+  function incrementKey(key: string): string {
+    const dot = key.lastIndexOf(".");
+    const base = dot === -1 ? key : key.slice(0, dot);
+    const ext = dot === -1 ? "" : key.slice(dot);
+    // cari pattern "name (N).ext" yang belum ada? cukup (1) - user bisa pilih lagi kalau masih konflik
+    return `${base} (1)${ext}`;
+  }
 
   const doUploadRef = useRef(doUpload);
   useEffect(() => {
@@ -239,11 +378,47 @@ export function FileBrowser({
         setPrefix(parent());
       } else if (e.key === "Enter" && selected) {
         if (selected.type === "folder") setPrefix(selected.key);
+      } else if (e.key === "Escape" && selectedKeys.size > 0) {
+        clearSelection();
+      } else if (
+        (e.key === "Delete" || e.key === "a") &&
+        selectedKeys.size > 0 &&
+        (e.key === "Delete" ? true : e.ctrlKey)
+      ) {
+        // Delete = hapus semua terpilih; Ctrl+A = pilih semua
+        e.preventDefault();
+        if (e.key === "Delete") {
+          const keys = Array.from(selectedKeys);
+          if (
+            window.confirm(
+              `Hapus ${keys.length} item terpilih (termasuk isi folder)?`
+            )
+          ) {
+            (async () => {
+              setBusy(keys[0]);
+              try {
+                for (const k of keys) {
+                  if (k.endsWith("/")) await api.deletePrefix(settings, k);
+                  else await api.deleteKeys(settings, [k]);
+                }
+                toast("success", `${keys.length} item dihapus.`);
+                clearSelection();
+                await refresh(prefix);
+              } catch (err) {
+                toast("error", String(err));
+              } finally {
+                setBusy(null);
+              }
+            })();
+          }
+        } else {
+          setSelectedKeys(new Set(rows.map((r) => r.key)));
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [prefix, refresh, confirm, selected]);
+  }, [prefix, refresh, confirm, selected, selectedKeys, rows, settings]);
 
   // Aksi rename/delete dari Properties panel
   useEffect(() => {
@@ -353,7 +528,7 @@ export function FileBrowser({
   };
 
   const copyUrl = (key: string) => {
-    const url = publicUrl(settings.publicBaseUrl, key);
+    const url = formatUrl(settings.urlFormat || "{base}/{key}", settings.publicBaseUrl, key);
     const text = url || key;
     navigator.clipboard.writeText(text).then(
       () => toast("success", url ? "URL disalin." : "Key disalin (Public Base URL belum diisi)."),
@@ -361,8 +536,20 @@ export function FileBrowser({
     );
   };
 
+  const copyMd = (key: string) => {
+    const url = formatUrl(settings.urlFormat || "{base}/{key}", settings.publicBaseUrl, key);
+    if (!url) {
+      toast("error", "Public Base URL belum diatur di Settings.");
+      return;
+    }
+    navigator.clipboard.writeText(formatUrlMd(settings.urlFormat || "{base}/{key}", settings.publicBaseUrl, key)).then(
+      () => toast("success", "Markdown disalin."),
+      () => toast("error", "Gagal menyalin.")
+    );
+  };
+
   const openBrowser = (key: string) => {
-    const url = publicUrl(settings.publicBaseUrl, key);
+    const url = formatUrl(settings.urlFormat || "{base}/{key}", settings.publicBaseUrl, key);
     if (url) openUrl(url).catch(() => toast("error", "Gagal membuka browser."));
     else toast("error", "Public Base URL belum diatur di Settings.");
   };
@@ -435,31 +622,59 @@ export function FileBrowser({
           {uploading ? <Spinner /> : <Upload className="h-4 w-4" />}
           Upload
         </Button>
+        <Button variant="ghost" onClick={() => setUrlDialog(true)}>
+          <Download className="h-4 w-4" />
+          Dari URL
+        </Button>
+        <Button variant="ghost" onClick={uploadFromClipboard}>
+          <ClipboardPaste className="h-4 w-4" />
+          Dari Clipboard
+        </Button>
         <Button variant="ghost" onClick={() => setConfirm({ kind: "newFolder" })}>
           <FolderPlus className="h-4 w-4" />
           Folder
         </Button>
-        <Button variant="ghost" onClick={onOpenSettings} aria-label="Pengaturan">
-          <Pencil className="h-4 w-4" />
-          Settings
-        </Button>
       </div>
 
-      {/* Upload progress bar */}
+      {/* Upload progress bar dengan phase */}
       {uploadProgress && (
-        <div className="flex items-center gap-3 px-4 pb-2 text-xs text-zinc-400">
+        <div className="flex shrink-0 items-center gap-3 border-b border-zinc-800/60 px-4 py-2 text-xs text-zinc-400">
           <Spinner className="h-3 w-3" />
+          <span className="shrink-0 font-medium text-zinc-300">
+            {phaseLabel(uploadProgress.phase)}
+          </span>
           <span className="shrink-0">
-            Mengupload {uploadProgress.done}/{uploadProgress.total}
+            {uploadProgress.done}/{uploadProgress.total}
           </span>
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#27272a]">
             <div
-              className="h-full bg-white transition-all"
+              className={cn(
+                "h-full transition-all",
+                uploadProgress.phase === "failed" || uploadProgress.phase === "cancelled"
+                  ? "bg-red-500"
+                  : "bg-white"
+              )}
               style={{
-                width: `${Math.round((uploadProgress.done / Math.max(uploadProgress.total, 1)) * 100)}%`,
+                width: `${Math.round(
+                  ((uploadProgress.phase === "converting" ||
+                    uploadProgress.phase === "uploading" ||
+                    uploadProgress.phase === "uploaded"
+                    ? uploadProgress.done + 0.5
+                    : uploadProgress.done) /
+                    Math.max(uploadProgress.total, 1)) *
+                    100
+                )}%`,
               }}
             />
           </div>
+          {uploading && (
+            <button
+              className="shrink-0 rounded-full bg-red-950 px-3 py-1 text-[11px] font-medium text-red-300 hover:bg-red-900"
+              onClick={() => api.cancelUpload()}
+            >
+              Batalkan
+            </button>
+          )}
         </div>
       )}
 
@@ -481,10 +696,11 @@ export function FileBrowser({
 
       {/* Rows */}
       <div
-        className={cn(
-          "flex-1 overflow-y-auto px-2 py-1",
-          dragOver && "bg-[#0f0f12] outline-2 outline-dashed outline-zinc-700"
-        )}
+        className="flex-1 overflow-y-auto px-2 py-1"
+        onClick={(e) => {
+          // Klik area kosong = clear selection
+          if (e.target === e.currentTarget) clearSelection();
+        }}
       >
         {rows.length === 0 && !loading && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-zinc-500">
@@ -498,7 +714,7 @@ export function FileBrowser({
         {/* Grid mode: kartu dengan thumbnail */}
         {gridMode && rows.length > 0 && (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2 p-2">
-            {rows.map((row) => {
+            {rows.map((row, i) => {
               const isFolder = row.type === "folder";
               const key = row.key;
               const name = baseName(key);
@@ -507,17 +723,9 @@ export function FileBrowser({
                   key={key}
                   className={cn(
                     "flex flex-col items-center gap-1.5 rounded-xl p-2 text-center hover:bg-[#202024]",
-                    selected?.key === key && "bg-[#202024]"
+                    selectedKeys.has(key) && "bg-blue-950/60 ring-1 ring-blue-600"
                   )}
-                  onClick={() => {
-                    setSelected(row);
-                    onSelect(
-                      isFolder
-                        ? { type: "folder", key }
-                        : { type: "file", key: row.entry.key }
-                    );
-                    if (isFolder) setPrefix(key);
-                  }}
+                  onClick={(e) => handleSelect(row, i, e)}
                   onDoubleClick={() => {
                     if (isFolder) setPrefix(key);
                     else if (isImage(name)) setPreviewKey(key);
@@ -542,7 +750,7 @@ export function FileBrowser({
         )}
 
         {/* List mode */}
-        {!gridMode && rows.map((row) => {
+        {!gridMode && rows.map((row, i) => {
           const isFolder = row.type === "folder";
           const key = row.key;
           const name = baseName(key);
@@ -552,20 +760,14 @@ export function FileBrowser({
               key={key}
               className={cn(
                 "group flex h-9 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[#202024]",
-                selected?.key === key && "bg-[#202024]"
+                selectedKeys.has(key)
+                  ? "bg-blue-950/60 ring-1 ring-blue-600"
+                  : selected?.key === key && "bg-[#202024]"
               )}
             >
               <button
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                onClick={() => {
-                  setSelected(row);
-                  onSelect(
-                    isFolder
-                      ? { type: "folder", key }
-                      : { type: "file", key: row.entry.key }
-                  );
-                  if (isFolder) setPrefix(key);
-                }}
+                onClick={(e) => handleSelect(row, i, e)}
                 onDoubleClick={() => {
                   if (isFolder) {
                     setPrefix(key);
@@ -590,7 +792,7 @@ export function FileBrowser({
               <div className="flex w-[76px] items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                 {!isFolder && (
                   <button
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 hover:bg-[#27272a] hover:text-zinc-100"
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-white hover:bg-blue-500"
                     onClick={() => copyUrl(key)}
                     aria-label="Copy Public URL"
                     title="Copy Public URL"
@@ -603,6 +805,7 @@ export function FileBrowser({
                   hasImage={!isFolder && isImage(name)}
                   onPreview={() => setPreviewKey(key)}
                   onOpen={() => openBrowser(key)}
+                  onCopyMd={() => copyMd(key)}
                   onRename={() => {
                     setSelected(row);
                     setConfirm({ kind: "rename", row, name });
@@ -614,6 +817,156 @@ export function FileBrowser({
           );
         })}
       </div>
+
+      {/* Status bar */}
+      <div className="flex h-8 shrink-0 items-center gap-4 border-t border-zinc-800 px-4 text-[11px] text-zinc-500">
+        <span className="flex items-center gap-1.5">
+          <FolderOpen className="h-3 w-3" />
+          /{prefix || "-"}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <Files className="h-3 w-3" />
+          {listing?.files.length ?? 0} file
+        </span>
+        <span className="flex items-center gap-1.5">
+          <FolderOpen className="h-3 w-3" />
+          {listing?.folders.length ?? 0} folder
+        </span>
+        {selectedKeys.size > 0 && (
+          <span className="flex items-center gap-1.5 font-medium text-blue-400">
+            <Check className="h-3 w-3" />
+            {selectedKeys.size} dipilih
+          </span>
+        )}
+        <span className="flex items-center gap-1.5">
+          <HardDrive className="h-3 w-3" />
+          {humanSize((listing?.files ?? []).reduce((a, f) => a + f.size, 0))}
+        </span>
+        <div className="ml-auto flex items-center gap-1.5">
+          <span
+            className={cn(
+              "h-1.5 w-1.5 rounded-full",
+              loading ? "bg-amber-400" : "bg-emerald-400"
+            )}
+          />
+          {loading ? "Memuat..." : "Connected"}
+        </div>
+      </div>
+
+      {/* Dialog: upload dari URL */}
+      {urlDialog && (
+        <Dialog
+          open
+          onClose={() => !urlUploading && setUrlDialog(false)}
+          title="Upload dari URL"
+          footer={
+            <>
+              <DialogButton
+                className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+                onClick={() => setUrlDialog(false)}
+                disabled={urlUploading}
+              >
+                Batal
+              </DialogButton>
+              <DialogButton
+                className="bg-white text-black hover:bg-zinc-200"
+                onClick={() => doUploadFromUrl(urlInput)}
+                disabled={urlUploading || !urlInput.trim()}
+                busy={urlUploading}
+              >
+                Upload
+              </DialogButton>
+            </>
+          }
+        >
+          <Input
+            autoFocus
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="https://contoh.com/gambar.jpg atau data:image/png;base64,..."
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && urlInput.trim()) doUploadFromUrl(urlInput);
+            }}
+          />
+          <p className="text-[10px] text-zinc-500">
+            File diambil dari URL, lalu masuk folder aktif{" "}
+            (auto convert/scale berlaku bila aktif).
+          </p>
+        </Dialog>
+      )}
+
+      {/* DnD full-window overlay */}
+      {dragOver && (
+        <div className="pointer-events-none fixed inset-0 z-[70] bg-blue-950/40 backdrop-blur-[3px]">
+          <div className="absolute inset-4 rounded-3xl border-[3px] border-dashed border-blue-500 bg-[#0d0d12]/80 shadow-2xl" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-6">
+            <div className="flex h-28 w-28 items-center justify-center rounded-full bg-blue-600 shadow-2xl shadow-blue-600/40">
+              <Upload className="h-14 w-14 text-white" />
+            </div>
+            <div className="text-center">
+              <p className="text-2xl font-bold text-white">
+                Lepaskan file untuk upload
+              </p>
+              <p className="mt-2 text-sm text-zinc-400">
+                Masuk ke folder aktif: <span className="font-mono text-blue-400">/{prefix || ""}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dialog: conflict resolve */}
+      {conflictResolve && (
+        <Dialog
+          open
+          onClose={() => {
+            conflictResolve.resolve("cancel");
+            setConflictResolve(null);
+          }}
+          title="File Sudah Ada"
+        >
+          <p className="text-xs text-zinc-400">
+            {conflictResolve.count} file sudah ada di bucket:
+          </p>
+          <div className="max-h-32 overflow-y-auto rounded-lg bg-[#0f0f12] p-2">
+            {conflictResolve.names.map((n) => (
+              <p key={n} className="break-all text-[10px] text-zinc-500">
+                {n}
+              </p>
+            ))}
+          </div>
+          <p className="text-xs text-zinc-400">Apa yang ingin dilakukan?</p>
+          <div className="flex flex-col gap-1.5">
+            <DialogButton
+              className="w-full bg-white text-black hover:bg-zinc-200"
+              onClick={() => {
+                conflictResolve.resolve("overwrite");
+                setConflictResolve(null);
+              }}
+            >
+              Timpa file lama
+            </DialogButton>
+            <DialogButton
+              className="w-full bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+              onClick={() => {
+                conflictResolve.resolve("increment");
+                setConflictResolve(null);
+              }}
+            >
+              Simpan sebagai copy (1)
+            </DialogButton>
+            <DialogButton
+              className="w-full bg-transparent text-zinc-500 hover:bg-[#27272a] hover:text-zinc-300"
+              onClick={() => {
+                conflictResolve.resolve("cancel");
+                setConflictResolve(null);
+              }}
+            >
+              Batal
+            </DialogButton>
+          </div>
+        </Dialog>
+      )}
 
       {/* Dialog: hapus */}
       {confirm?.kind === "delete" && (
@@ -762,11 +1115,33 @@ function NewFolderDialog({
   );
 }
 
+function phaseLabel(phase: string): string {
+  switch (phase) {
+    case "checking":
+      return "Memeriksa konflik...";
+    case "preparing":
+      return "Menyiapkan...";
+    case "converting":
+      return "Mengkonversi...";
+    case "uploading":
+      return "Mengupload...";
+    case "uploaded":
+      return "Terupload";
+    case "cancelled":
+      return "Dibatalkan";
+    case "failed":
+      return "Gagal";
+    default:
+      return phase;
+  }
+}
+
 function RowActions({
   row,
   hasImage,
   onPreview,
   onOpen,
+  onCopyMd,
   onRename,
   onDelete,
 }: {
@@ -774,6 +1149,7 @@ function RowActions({
   hasImage: boolean;
   onPreview: () => void;
   onOpen: () => void;
+  onCopyMd: () => void;
   onRename: () => void;
   onDelete: () => void;
 }) {
@@ -808,6 +1184,9 @@ function RowActions({
           )}
           {!isFolder && (
             <MenuItem icon={<ExternalLink className="h-3.5 w-3.5" />} label="Buka di Browser" onClick={onOpen} />
+          )}
+          {!isFolder && (
+            <MenuItem icon={<FileText className="h-3.5 w-3.5" />} label="Copy Markdown" onClick={onCopyMd} />
           )}
           <MenuItem icon={<Pencil className="h-3.5 w-3.5" />} label="Rename" onClick={onRename} />
           <MenuItem

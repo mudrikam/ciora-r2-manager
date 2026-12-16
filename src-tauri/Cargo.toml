@@ -31,6 +31,7 @@ base64 = "0.22"
 image = "0.25"
 imgref = "1"
 rgb = "0.8"
+ureq = "3"
 ravif = { version = "0.13", default-features = false, features = ["threading"] }
 log = "0.4"
 tauri-plugin-log = "2"

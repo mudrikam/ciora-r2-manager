@@ -1,6 +1,7 @@
 mod convert;
 mod r2;
 mod settings;
+mod upload_source;
 
 use settings::Settings;
 
@@ -91,6 +92,29 @@ async fn get_object_data(s: Settings, key: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn upload_from_url(
+    s: Settings,
+    source: String,
+    name: Option<String>,
+    prefix: String,
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    upload_source::upload_from_source(&s, &source, name, &prefix, &app)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn parse_clipboard_text(text: String) -> Option<upload_source::UrlUpload> {
+    upload_source::parse_clipboard_text(&text)
+}
+
+#[tauri::command]
+fn cancel_upload() {
+    r2::request_cancel();
+}
+
+#[tauri::command]
 fn expand_paths(paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
     r2::expand_paths(&paths, &prefix)
 }
@@ -126,7 +150,10 @@ pub fn run() {
             rename_prefix,
             update_metadata,
             expand_paths,
-            get_object_data
+            get_object_data,
+            cancel_upload,
+            upload_from_url,
+            parse_clipboard_text
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
