@@ -175,6 +175,45 @@ pub async fn list_dir(s: &Settings, prefix: &str) -> Result<DirListing, String> 
     Ok(DirListing { folders, files })
 }
 
+// Pencarian rekursif: scan semua objek di bawah prefix, match substring
+// case-insensitive pada key. Limit hasil agar UI tetap ringan.
+pub async fn search_objects(
+    s: &Settings,
+    prefix: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<FileEntry>, String> {
+    let c = client(s)?;
+    let q = query.to_lowercase();
+    let mut out = Vec::new();
+    let mut tok: Option<String> = None;
+    loop {
+        let mut req = c.list_objects_v2().bucket(s.bucket.trim()).prefix(prefix);
+        if let Some(t) = tok.clone() {
+            req = req.continuation_token(t);
+        }
+        let res = req.send().await.map_err(|e| friendly(&e))?;
+        for o in res.contents() {
+            let key = o.key().unwrap_or_default();
+            if !key.is_empty() && key.to_lowercase().contains(&q) {
+                out.push(FileEntry {
+                    key: key.to_string(),
+                    size: o.size().unwrap_or_default(),
+                    last_modified: o.last_modified().and_then(fmt_time),
+                });
+                if out.len() >= limit {
+                    return Ok(out);
+                }
+            }
+        }
+        tok = res.next_continuation_token().map(|t| t.to_string());
+        if tok.is_none() {
+            break;
+        }
+    }
+    Ok(out)
+}
+
 async fn iter_keys(c: &Client, bucket: &str, prefix: &str) -> Result<Vec<String>, String> {
     let mut keys = Vec::new();
     let mut tok = None;

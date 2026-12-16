@@ -65,6 +65,8 @@ export function FileBrowser({
   const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<FileEntry[] | null>(null);
+  const [searching, setSearching] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>(() => uiPref<SortKey>("sortKey") ?? "name");
   const [sortAsc, setSortAsc] = useState(() => uiPref<boolean>("sortAsc") ?? true);
   const [uploading, setUploading] = useState(false);
@@ -184,9 +186,11 @@ export function FileBrowser({
         (e) => ({ type: "file", key: e.key, entry: e }) as Row
       ),
     ];
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      r = r.filter((row) => row.key.toLowerCase().includes(q));
+    if (searchResults) {
+      // Mode pencarian rekursif: tampilkan hasil flat dari server
+      return searchResults
+        .map((e) => ({ type: "file", key: e.key, entry: e }) as Row)
+        .sort((a, b) => a.key.localeCompare(b.key));
     }
     r.sort((a, b) => {
       if (a.type !== b.type) return a.type === "folder" ? -1 : 1;
@@ -202,7 +206,26 @@ export function FileBrowser({
       return (da - db) * dir;
     });
     return r;
-  }, [listing, search, sortKey, sortAsc]);
+  }, [listing, searchResults, sortKey, sortAsc]);
+
+  // Pencarian rekursif (debounce 300ms, min 2 char): scan seluruh subfolder
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 2) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const t = setTimeout(() => {
+      api
+        .searchObjects(settings, prefix, q)
+        .then(setSearchResults)
+        .catch(() => setSearchResults([]))
+        .finally(() => setSearching(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search, prefix, settings]);
 
   const crumbs = useMemo(() => {
     const parts = prefix.split("/").filter(Boolean);
@@ -799,7 +822,7 @@ export function FileBrowser({
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari..."
+            placeholder="Cari ke dalam folder..."
             className="h-8 rounded-full pl-8 text-xs"
           />
         </div>
@@ -946,7 +969,7 @@ export function FileBrowser({
                     )}
                   </div>
                   <span className="w-full truncate text-[11px] text-zinc-300">
-                    {name}
+                    {searchResults ? key.slice(prefix.length) : name}
                   </span>
                 </button>
               );
@@ -1003,7 +1026,9 @@ export function FileBrowser({
                 ) : (
                   <IconFor name={name} folder={isFolder} />
                 )}
-                <span className="truncate text-zinc-300">{name}</span>
+                <span className="truncate text-zinc-300">
+                  {searchResults ? key.slice(prefix.length) : name}
+                </span>
               </button>
               <span className="w-24 text-right text-xs text-zinc-500">
                 {isFolder ? "-" : humanSize(row.entry.size)}
@@ -1102,7 +1127,9 @@ export function FileBrowser({
         </span>
         <span className="flex items-center gap-1.5">
           <Files className="h-3 w-3" />
-          {listing?.files.length ?? 0} file
+          {searchResults
+            ? `${searchResults.length} hasil`
+            : `${listing?.files.length ?? 0} file`}
         </span>
         <span className="flex items-center gap-1.5">
           <FolderOpen className="h-3 w-3" />

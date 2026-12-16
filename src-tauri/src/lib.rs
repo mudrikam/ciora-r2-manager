@@ -115,6 +115,17 @@ fn cancel_upload() {
 }
 
 #[tauri::command]
+async fn search_objects(
+    s: Settings,
+    prefix: String,
+    query: String,
+) -> Result<Vec<r2::FileEntry>, String> {
+    r2::search_objects(&s, &prefix, &query, 200)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn expand_paths(paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
     r2::expand_paths(&paths, &prefix)
 }
@@ -140,6 +151,7 @@ pub fn run() {
             save_settings,
             test_connection,
             list_dir,
+            search_objects,
             head_object,
             prefix_stats,
             upload_files,
