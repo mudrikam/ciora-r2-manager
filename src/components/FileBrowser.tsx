@@ -823,8 +823,11 @@ export function FileBrowser({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari ke dalam folder..."
-            className="h-8 rounded-full pl-8 text-xs"
+            className="h-8 rounded-full pl-8 pr-7 text-xs"
           />
+          {searching && (
+            <Spinner className="absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2" />
+          )}
         </div>
         <Button variant="ghost" size="icon" onClick={() => refresh(prefix)} disabled={loading} aria-label="Refresh">
           <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
