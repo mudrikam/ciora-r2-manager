@@ -543,14 +543,18 @@ export function FileBrowser({
         askDelete(row);
       }
     };
-    // Preview dari thumbnail Properties panel
+    // Preview dari thumbnail Properties panel + buka lokasi dari History
     const onOpenPreview = (e: Event) => {
       setPreviewKey((e as CustomEvent).detail as string);
     };
-    window.addEventListener("r2-panel-action", onAction);
+    const onOpenLocation = (e: Event) => {
+      setPrefix((e as CustomEvent).detail as string);
+    };
+    window.addEventListener("r2-open-location", onOpenLocation);
     window.addEventListener("r2-open-preview", onOpenPreview);
     return () => {
       window.removeEventListener("r2-panel-action", onAction);
+      window.removeEventListener("r2-open-location", onOpenLocation);
       window.removeEventListener("r2-open-preview", onOpenPreview);
     };
   });

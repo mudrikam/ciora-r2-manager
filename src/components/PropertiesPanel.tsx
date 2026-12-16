@@ -4,9 +4,9 @@ import { toast } from "@/components/ui/toast";
 import { api, type FileEntry, type ObjectHead, type PrefixStats } from "@/lib/api";
 import { IconFor } from "@/components/icons";
 import type { Settings } from "@/lib/types";
-import { baseName, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize } from "@/lib/utils";
+import { baseName, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, parentPrefix } from "@/lib/utils";
 import { thumbCache } from "@/lib/cache";
-import { Copy, ExternalLink, Eye, FileText, KeyRound, Link, Pencil, Search, Trash2, X } from "lucide-react";
+import { Copy, ExternalLink, Eye, FileText, FolderOpen, KeyRound, Link, Pencil, Search, Trash2, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 type Target =
@@ -652,6 +652,40 @@ function HistoryRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[11px] text-zinc-200">{baseName(entry.key)}</span>
         <span className="block truncate text-[9px] text-zinc-600">{entry.key}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-0.5">
+        <button
+          className="flex h-5 w-5 items-center justify-center rounded-full text-zinc-500 hover:bg-[#27272a] hover:text-blue-400"
+          onClick={(e) => {
+            e.stopPropagation();
+            const url = formatUrl(
+              settings.urlFormat || DEFAULT_URL_TEMPLATE,
+              settings.publicBaseUrl,
+              entry.key
+            );
+            navigator.clipboard.writeText(url || entry.key).then(
+              () => toast("success", url ? "URL disalin." : "Key disalin (Public Base URL belum diisi)."),
+              () => toast("error", "Gagal menyalin.")
+            );
+          }}
+          aria-label="Salin URL"
+          title="Salin URL"
+        >
+          <Link className="h-3 w-3" />
+        </button>
+        <button
+          className="flex h-5 w-5 items-center justify-center rounded-full text-zinc-500 hover:bg-[#27272a] hover:text-zinc-100"
+          onClick={(e) => {
+            e.stopPropagation();
+            window.dispatchEvent(
+              new CustomEvent("r2-open-location", { detail: parentPrefix(entry.key) })
+            );
+          }}
+          aria-label="Buka lokasi"
+          title="Buka lokasi di browser file"
+        >
+          <FolderOpen className="h-3 w-3" />
+        </button>
       </span>
       <span className="shrink-0 text-right">
         <span className="block text-[9px] text-zinc-500">
