@@ -286,12 +286,13 @@ export function FileBrowser({
     }
     setSelected(row);
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      // Click = select saja (pola Explorer). Masuk folder: double-click
+      // atau Enter. Ini yang membuat rename/hapus folder bisa dijangkau.
       onSelect(
         row.type === "folder"
           ? { type: "folder", key: row.key }
           : { type: "file", key: row.key }
       );
-      if (row.type === "folder") setPrefix(row.key);
     }
   };
 
