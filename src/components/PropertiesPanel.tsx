@@ -6,7 +6,7 @@ import { IconFor } from "@/components/icons";
 import type { Settings } from "@/lib/types";
 import { baseName, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize } from "@/lib/utils";
 import { thumbCache } from "@/lib/cache";
-import { Copy, ExternalLink, FileText, KeyRound, Link, Pencil, Search, Trash2, X } from "lucide-react";
+import { Copy, ExternalLink, Eye, FileText, KeyRound, Link, Pencil, Search, Trash2, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 type Target =
@@ -529,17 +529,19 @@ function HistoryContextMenu({
       onClick={(e) => e.stopPropagation()}
     >
       {isImage(entry.key) && (
-        <HistoryMenuItem label="Preview" onClick={onPreview} />
+        <HistoryMenuItem label="Preview" icon={<Eye className="h-3.5 w-3.5" />} onClick={onPreview} />
       )}
       {url && (
         <HistoryMenuItem
           label="Salin URL"
+          icon={<Link className="h-3.5 w-3.5" />}
           onClick={() => copy(url, "URL")}
         />
       )}
       {url && (
         <HistoryMenuItem
           label="Salin Markdown"
+          icon={<FileText className="h-3.5 w-3.5" />}
           onClick={() =>
             copy(
               formatUrlMd(
@@ -554,6 +556,7 @@ function HistoryContextMenu({
       )}
       <HistoryMenuItem
         label="Salin Key"
+        icon={<KeyRound className="h-3.5 w-3.5" />}
         onClick={() => copy(entry.key, "Key")}
       />
     </div>
@@ -562,9 +565,11 @@ function HistoryContextMenu({
 
 function HistoryMenuItem({
   label,
+  icon,
   onClick,
 }: {
   label: string;
+  icon: React.ReactNode;
   onClick: () => void;
 }) {
   return (
@@ -572,6 +577,7 @@ function HistoryMenuItem({
       className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-zinc-300 hover:bg-[#27272a] hover:text-zinc-100"
       onClick={onClick}
     >
+      {icon}
       {label}
     </button>
   );

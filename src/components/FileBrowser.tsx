@@ -1326,33 +1326,43 @@ export function FileBrowser({
             const row = ctxMenu.row;
             const isFolder = row.type === "folder";
             const name = baseName(row.key);
-            const items: { label: string; action: () => void }[] = [];
+            const items: {
+              label: string;
+              icon: React.ReactNode;
+              action: () => void;
+              danger?: boolean;
+            }[] = [];
             if (!isFolder && isImage(name))
-              items.push({ label: "Preview", action: () => setPreviewKey(row.key) });
+              items.push({ label: "Preview", icon: <Eye className="h-3.5 w-3.5" />, action: () => setPreviewKey(row.key) });
             if (!isFolder) {
-              items.push({ label: "Salin URL", action: () => copyUrl(row.key) });
-              items.push({ label: "Salin Markdown", action: () => copyMd(row.key) });
-              items.push({ label: "Buka di Browser", action: () => openBrowser(row.key) });
+              items.push({ label: "Salin URL", icon: <Link className="h-3.5 w-3.5" />, action: () => copyUrl(row.key) });
+              items.push({ label: "Salin Markdown", icon: <FileText className="h-3.5 w-3.5" />, action: () => copyMd(row.key) });
+              items.push({ label: "Buka di Browser", icon: <ExternalLink className="h-3.5 w-3.5" />, action: () => openBrowser(row.key) });
             } else {
-              items.push({ label: "Buka Folder", action: () => setPrefix(row.key) });
+              items.push({ label: "Buka Folder", icon: <FolderOpen className="h-3.5 w-3.5" />, action: () => setPrefix(row.key) });
             }
             items.push({
               label: "Rename",
+              icon: <Pencil className="h-3.5 w-3.5" />,
               action: () => {
                 setSelected(row);
                 setConfirm({ kind: "rename", row, name });
               },
             });
-            items.push({ label: "Hapus", action: () => askDelete(row) });
+            items.push({ label: "Hapus", icon: <Trash2 className="h-3.5 w-3.5" />, action: () => askDelete(row), danger: true });
             return items.map((it) => (
               <button
                 key={it.label}
-                className="flex items-center rounded-lg px-2 py-1.5 text-left text-xs text-zinc-300 hover:bg-[#27272a] hover:text-zinc-100"
+                className={cn(
+                  "flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-zinc-300 hover:bg-[#27272a] hover:text-zinc-100",
+                  it.danger && "text-red-400 hover:bg-red-950 hover:text-red-300"
+                )}
                 onClick={() => {
                   setCtxMenu(null);
                   it.action();
                 }}
               >
+                {it.icon}
                 {it.label}
               </button>
             ));
