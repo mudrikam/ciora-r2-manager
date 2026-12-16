@@ -96,6 +96,20 @@ pub async fn upload_from_source(
     if bytes.is_empty() {
         return Err("Data kosong, tidak ada yang diupload.".into());
     }
+    upload_bytes_inner(s, &filename, bytes, prefix, app).await
+}
+
+// Inti upload dari byte mentah: convert/scale opsional, lalu put_object.
+pub async fn upload_bytes_inner(
+    s: &Settings,
+    filename: &str,
+    bytes: Vec<u8>,
+    prefix: &str,
+    app: &tauri::AppHandle,
+) -> Result<String, String> {
+    if bytes.is_empty() {
+        return Err("Data kosong, tidak ada yang diupload.".into());
+    }
 
     // Apply convert/scale untuk image
     let do_convert = s.auto_convert != crate::settings::ConvertFormat::Off;
@@ -105,22 +119,22 @@ pub async fn upload_from_source(
             let res = tokio::task::spawn_blocking({
                 let fmt = s.auto_convert;
                 let scale = s.auto_scale;
-                let fname = filename.clone();
+                let fname = filename.to_string();
                 let raw = bytes.clone();
                 move || crate::convert::convert_and_scale(&raw, &fname, fmt, scale)
             })
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| e)?;
-            let mut n = filename.clone();
+            let mut n = filename.to_string();
             n = crate::convert::replace_ext(&n, &res.ext);
             (n, res.data, res.content_type)
         } else {
-            let ct = mime_guess::from_path(&filename)
+            let ct = mime_guess::from_path(filename)
                 .first_raw()
                 .unwrap_or("application/octet-stream")
                 .to_string();
-            (filename.clone(), bytes.clone(), ct)
+            (filename.to_string(), bytes, ct)
         };
 
     let key = format!("{}{}", prefix, final_name);

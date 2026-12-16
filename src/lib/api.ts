@@ -36,6 +36,16 @@ export const api = {
     invoke<string>("get_object_data", { s, key }),
   uploadFromUrl: (s: Settings, source: string, name?: string, prefix = "") =>
     invoke<string>("upload_from_url", { s, source, name, prefix }),
+  // Raw IPC: byte mentah, tanpa base64/JSON (cepat untuk file besar)
+  uploadFileBytes: async (name: string, prefix: string, buf: ArrayBuffer) => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string>("upload_file_bytes", new Uint8Array(buf), {
+      headers: {
+        "x-file-name": encodeURIComponent(name),
+        "x-prefix": encodeURIComponent(prefix),
+      },
+    }) as Promise<string>;
+  },
   cancelUpload: () => invoke<void>("cancel_upload"),
   parseClipboardText: (text: string) =>
     invoke<{ source: string; name?: string } | null>("parse_clipboard_text", {

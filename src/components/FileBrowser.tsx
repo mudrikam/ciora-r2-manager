@@ -455,13 +455,14 @@ export function FileBrowser({
       setUploadProgress({ done: 0, total: files.length, phase: "reading", key: "" });
       // WebView2: File objects dari drop event hanya reliable di tick yang
       // sama. Mulai SEMUA FileReader sekarang, sebelum await pertama.
+      // ArrayBuffer mentah (bukan base64): transfer IPC ringan.
       const readers = files.map((f) => ({
         name: f.name,
-        promise: new Promise<string>((res, rej) => {
+        promise: new Promise<ArrayBuffer>((res, rej) => {
           const r = new FileReader();
-          r.onload = () => res(String(r.result));
+          r.onload = () => res(r.result as ArrayBuffer);
           r.onerror = () => rej(r.error);
-          r.readAsDataURL(f);
+          r.readAsArrayBuffer(f);
         }),
       }));
       let ok = 0;
@@ -470,12 +471,12 @@ export function FileBrowser({
         setUploadProgress({
           done: i,
           total: readers.length,
-          phase: "reading",
+          phase: "uploading",
           key: readers[i].name,
         });
         try {
-          const dataUrl = await readers[i].promise;
-          await api.uploadFromUrl(settings, dataUrl, readers[i].name, prefixRef.current);
+          const buf = await readers[i].promise;
+          await api.uploadFileBytes(readers[i].name, prefixRef.current, buf);
           ok++;
         } catch (err) {
           fail++;

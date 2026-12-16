@@ -114,6 +114,31 @@ fn cancel_upload() {
     r2::request_cancel();
 }
 
+// Upload dari OS drop: body = byte mentah file (raw IPC), nama/prefix via
+// header. Settings dimuat dari disk (sudah tersimpan saat upload).
+#[tauri::command]
+async fn upload_file_bytes(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    use tauri::ipc::InvokeBody;
+    let bytes: Vec<u8> = match request.body() {
+        InvokeBody::Raw(b) => b.to_vec(),
+        InvokeBody::Json(_) => return Err("Kirim byte mentah (Uint8Array).".into()),
+    };
+    let header = |k: &str| -> Option<String> {
+        request
+            .headers()
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| urlencoding::decode(v).ok().map(|c| c.to_string()))
+    };
+    let name = header("x-file-name").unwrap_or_else(|| "file.bin".into());
+    let prefix = header("x-prefix").unwrap_or_default();
+    let s = crate::settings::load()?;
+    crate::upload_source::upload_bytes_inner(&s, &name, bytes, &prefix, &app).await
+}
+
 #[tauri::command]
 async fn search_objects(
     s: Settings,
@@ -165,6 +190,7 @@ pub fn run() {
             expand_paths,
             get_object_data,
             cancel_upload,
+            upload_file_bytes,
             upload_from_url,
             parse_clipboard_text
         ])
