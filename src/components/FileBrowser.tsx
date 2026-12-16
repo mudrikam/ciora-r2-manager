@@ -1058,7 +1058,7 @@ export function FileBrowser({
           ) : (
             <>
               <span className="px-1.5 text-xs font-medium text-blue-400">
-                {selectedKeys.size} dipilih
+                {selectedKeys.size}
               </span>
               <span className="h-4 w-px bg-zinc-700" />
               <Button variant="ghost" onClick={copyUrlSelection}>
