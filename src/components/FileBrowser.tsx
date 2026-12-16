@@ -685,6 +685,46 @@ export function FileBrowser({
     else toast("error", "Public Base URL belum diatur di Settings.");
   };
 
+  // Copy URL/markdown untuk selection (1 atau banyak, baris dipisah newline)
+  const copyUrlSelection = () => {
+    const keys = rows.filter((r) => selectedKeys.has(r.key)).map((r) => r.key);
+    if (keys.length === 0) return;
+    const tpl = settings.urlFormat || "{base}/{key}";
+    const text = keys
+      .map((k) => formatUrl(tpl, settings.publicBaseUrl, k) || k)
+      .join("\n");
+    navigator.clipboard.writeText(text).then(
+      () =>
+        toast(
+          "success",
+          keys.length > 1 ? `${keys.length} URL disalin.` : "URL disalin."
+        ),
+      () => toast("error", "Gagal menyalin.")
+    );
+  };
+
+  const copyMdSelection = () => {
+    const keys = rows.filter((r) => selectedKeys.has(r.key)).map((r) => r.key);
+    if (keys.length === 0) return;
+    const tpl = settings.urlFormat || "{base}/{key}";
+    const text = keys
+      .map((k) => {
+        const u = formatUrl(tpl, settings.publicBaseUrl, k);
+        return u ? `[${baseName(k)}](${u})` : baseName(k);
+      })
+      .join("\n");
+    navigator.clipboard.writeText(text).then(
+      () =>
+        toast(
+          "success",
+          keys.length > 1
+            ? `${keys.length} Markdown disalin.`
+            : "Markdown disalin."
+        ),
+      () => toast("error", "Gagal menyalin.")
+    );
+  };
+
   const toggleSort = (k: SortKey) => {
     if (k === sortKey) setSortAsc(!sortAsc);
     else {
@@ -1005,20 +1045,32 @@ export function FileBrowser({
         <div className="pointer-events-auto absolute bottom-12 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#18181b] px-3 py-2 shadow-2xl">
           {selectedKeys.size === 1 ? (
             <>
-              <Button variant="ghost" onClick={() => copyUrl(Array.from(selectedKeys)[0])}>
+              <Button variant="ghost" onClick={copyUrlSelection}>
                 <Link className="h-4 w-4" />
                 Salin URL
               </Button>
-              <Button variant="ghost" onClick={() => copyMd(Array.from(selectedKeys)[0])}>
+              <Button variant="ghost" onClick={copyMdSelection}>
                 <FileText className="h-4 w-4" />
                 Salin Markdown
               </Button>
               <span className="h-4 w-px bg-zinc-700" />
             </>
           ) : (
-            <span className="px-1.5 text-xs font-medium text-blue-400">
-              {selectedKeys.size} dipilih
-            </span>
+            <>
+              <span className="px-1.5 text-xs font-medium text-blue-400">
+                {selectedKeys.size} dipilih
+              </span>
+              <span className="h-4 w-px bg-zinc-700" />
+              <Button variant="ghost" onClick={copyUrlSelection}>
+                <Link className="h-4 w-4" />
+                Salin URL
+              </Button>
+              <Button variant="ghost" onClick={copyMdSelection}>
+                <FileText className="h-4 w-4" />
+                Salin Markdown
+              </Button>
+              <span className="h-4 w-px bg-zinc-700" />
+            </>
           )}
           <Button
             variant="ghost"
