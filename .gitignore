@@ -4,3 +4,5 @@ src-tauri/target
 src-tauri/Cargo.lock
 *.local
 .DS_Store
+*.exe
+*.msi
