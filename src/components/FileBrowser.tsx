@@ -170,6 +170,21 @@ export function FileBrowser({
     [refresh]
   );
 
+  // Force refresh dengan feedback minimal 500ms supaya user yakin
+  // aksinya jalan walau fetch selesai instan.
+  const [refreshSpin, setRefreshSpin] = useState(false);
+  const forceRefresh = useCallback(
+    async (p: string) => {
+      const start = Date.now();
+      setRefreshSpin(true);
+      await refreshAfterMutation(p);
+      const remain = 500 - (Date.now() - start);
+      if (remain > 0) await new Promise((r) => setTimeout(r, remain));
+      setRefreshSpin(false);
+    },
+    [refreshAfterMutation]
+  );
+
   useEffect(() => {
     refresh(prefix);
     setSelectedKeys(new Set());
@@ -463,7 +478,7 @@ export function FileBrowser({
       if (confirm) return;
       if (e.key === "F5") {
         e.preventDefault();
-        refreshAfterMutation(prefix);
+        forceRefresh(prefix);
       } else if (e.key === "Backspace" && prefix) {
         e.preventDefault();
         setPrefix(parent());
@@ -873,8 +888,15 @@ export function FileBrowser({
             </button>
           ) : null}
         </div>
-        <Button variant="ghost" size="icon" onClick={() => refresh(prefix)} disabled={loading} aria-label="Refresh">
-          <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => forceRefresh(prefix)}
+          disabled={loading}
+          aria-label="Refresh"
+          title="Refresh"
+        >
+          <RefreshCw className={cn("h-4 w-4", (loading || refreshSpin) && "animate-spin")} />
         </Button>
         <Button onClick={pickAndUpload} disabled={uploading}>
           {uploading ? <Spinner /> : <Upload className="h-4 w-4" />}
