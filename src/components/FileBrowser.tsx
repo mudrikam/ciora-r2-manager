@@ -174,7 +174,10 @@ export function FileBrowser({
     refresh(prefix);
     setSelectedKeys(new Set());
     setSelected(null);
-  }, [prefix, refresh]);
+    // Properties tidak boleh masih menunjuk item dari folder sebelumnya
+    onSelect(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefix]);
 
   useEffect(() => {
     const un = listen<{
@@ -1302,18 +1305,46 @@ export function FileBrowser({
 
       {/* Dialog: hapus multi */}
       {confirm?.kind === "deleteBatch" && (
-        <Dialog open onClose={() => setConfirm(null)} title="Hapus Item Terpilih">
-          <p className="text-xs text-zinc-400">
-            Hapus <span className="font-semibold text-zinc-200">{confirm.keys.length}</span> item
-            berikut? Folder beserta seluruh isinya ikut terhapus. Tindakan ini tidak bisa dibatalkan.
-          </p>
-          <div className="max-h-40 overflow-y-auto rounded-lg bg-[#0f0f12] p-2">
-            {confirm.keys.map((k) => (
-              <p key={k} className="break-all text-[10px] text-zinc-500">
-                {k}
+        <Dialog
+          open
+          onClose={() => setConfirm(null)}
+          title={
+            confirm.keys.length === 1
+              ? confirm.keys[0].endsWith("/")
+                ? "Hapus Folder"
+                : "Hapus File"
+              : `Hapus ${confirm.keys.length} Item`
+          }
+        >
+          {confirm.keys.length === 1 ? (
+            confirm.keys[0].endsWith("/") ? (
+              <p className="text-xs text-zinc-400">
+                Hapus folder <span className="break-all font-semibold text-zinc-200">{confirm.keys[0]}</span>{" "}
+                beserta seluruh isinya? Tindakan ini tidak bisa dibatalkan.
               </p>
-            ))}
-          </div>
+            ) : (
+              <p className="text-xs text-zinc-400">
+                Hapus file <span className="break-all font-semibold text-zinc-200">{confirm.keys[0]}</span>?
+                Tindakan ini tidak bisa dibatalkan.
+              </p>
+            )
+          ) : (
+            <>
+              <p className="text-xs text-zinc-400">
+                Hapus <span className="font-semibold text-zinc-200">{confirm.keys.length}</span> item berikut?
+                {confirm.keys.some((k) => k.endsWith("/")) &&
+                  " Folder beserta seluruh isinya ikut terhapus."}{" "}
+                Tindakan ini tidak bisa dibatalkan.
+              </p>
+              <div className="max-h-40 overflow-y-auto rounded-lg bg-[#0f0f12] p-2">
+                {confirm.keys.map((k) => (
+                  <p key={k} className="break-all text-[10px] text-zinc-500">
+                    {k}
+                  </p>
+                ))}
+              </div>
+            </>
+          )}
           <div className="flex justify-end gap-1.5">
             <DialogButton
               className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
@@ -1328,7 +1359,7 @@ export function FileBrowser({
               disabled={busy === "__batch__"}
               busy={busy === "__batch__"}
             >
-              Ya, Hapus Semua
+              {confirm.keys.length === 1 ? "Ya, Hapus" : "Ya, Hapus Semua"}
             </DialogButton>
           </div>
         </Dialog>
