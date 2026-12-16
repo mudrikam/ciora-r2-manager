@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { IconFor } from "@/components/icons";
 import { api, type DirListing, type FileEntry } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { baseName, cn, fmtEpoch, formatUrl, formatUrlMd, humanSize, setUiPref, uiPref } from "@/lib/utils";
+import { baseName, cn, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, setUiPref, uiPref } from "@/lib/utils";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -659,7 +659,7 @@ export function FileBrowser({
   };
 
   const copyUrl = (key: string) => {
-    const url = formatUrl(settings.urlFormat || "{base}/{key}", settings.publicBaseUrl, key);
+    const url = formatUrl(settings.urlFormat || DEFAULT_URL_TEMPLATE, settings.publicBaseUrl, key);
     const text = url || key;
     navigator.clipboard.writeText(text).then(
       () => toast("success", url ? "URL disalin." : "Key disalin (Public Base URL belum diisi)."),
@@ -668,19 +668,19 @@ export function FileBrowser({
   };
 
   const copyMd = (key: string) => {
-    const url = formatUrl(settings.urlFormat || "{base}/{key}", settings.publicBaseUrl, key);
+    const url = formatUrl(settings.urlFormat || DEFAULT_URL_TEMPLATE, settings.publicBaseUrl, key);
     if (!url) {
       toast("error", "Public Base URL belum diatur di Settings.");
       return;
     }
-    navigator.clipboard.writeText(formatUrlMd(settings.urlFormat || "{base}/{key}", settings.publicBaseUrl, key)).then(
+    navigator.clipboard.writeText(formatUrlMd(settings.urlFormat || DEFAULT_URL_TEMPLATE, settings.publicBaseUrl, key)).then(
       () => toast("success", "Markdown disalin."),
       () => toast("error", "Gagal menyalin.")
     );
   };
 
   const openBrowser = (key: string) => {
-    const url = formatUrl(settings.urlFormat || "{base}/{key}", settings.publicBaseUrl, key);
+    const url = formatUrl(settings.urlFormat || DEFAULT_URL_TEMPLATE, settings.publicBaseUrl, key);
     if (url) openUrl(url).catch(() => toast("error", "Gagal membuka browser."));
     else toast("error", "Public Base URL belum diatur di Settings.");
   };
@@ -689,7 +689,7 @@ export function FileBrowser({
   const copyUrlSelection = () => {
     const keys = rows.filter((r) => selectedKeys.has(r.key)).map((r) => r.key);
     if (keys.length === 0) return;
-    const tpl = settings.urlFormat || "{base}/{key}";
+    const tpl = settings.urlFormat || DEFAULT_URL_TEMPLATE;
     const text = keys
       .map((k) => formatUrl(tpl, settings.publicBaseUrl, k) || k)
       .join("\n");
@@ -706,7 +706,7 @@ export function FileBrowser({
   const copyMdSelection = () => {
     const keys = rows.filter((r) => selectedKeys.has(r.key)).map((r) => r.key);
     if (keys.length === 0) return;
-    const tpl = settings.urlFormat || "{base}/{key}";
+    const tpl = settings.urlFormat || DEFAULT_URL_TEMPLATE;
     const text = keys
       .map((k) => {
         const u = formatUrl(tpl, settings.publicBaseUrl, k);

@@ -47,6 +47,8 @@ export function fmtEpoch(sec?: string | null): string {
   });
 }
 
+export const DEFAULT_URL_TEMPLATE = "{base}/{urlkey}";
+
 export function baseName(key: string): string {
   const p = key.replace(/\/+$/, "");
   return p.split("/").pop() || p;

@@ -3,7 +3,7 @@ import { Button, Input, Spinner } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { api, type ObjectHead, type PrefixStats } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { baseName, fmtEpoch, formatUrl, formatUrlMd, humanSize } from "@/lib/utils";
+import { baseName, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize } from "@/lib/utils";
 import { Copy, ExternalLink, FileText, KeyRound, Link, Pencil, Trash2 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -73,7 +73,7 @@ export function PropertiesPanel({
   }
 
   const url = formatUrl(
-    settings.urlFormat || "{base}/{key}",
+    settings.urlFormat || DEFAULT_URL_TEMPLATE,
     settings.publicBaseUrl,
     target.key
   );
@@ -129,7 +129,7 @@ export function PropertiesPanel({
                   navigator.clipboard
                     .writeText(
                       formatUrlMd(
-                        settings.urlFormat || "{base}/{key}",
+                        settings.urlFormat || DEFAULT_URL_TEMPLATE,
                         settings.publicBaseUrl,
                         target.key
                       )

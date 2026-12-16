@@ -1,3 +1,5 @@
+import { DEFAULT_URL_TEMPLATE } from "./utils";
+
 export type ConvertFormat = "off" | "webp" | "jpeg" | "png" | "avif";
 
 export type Settings = {
@@ -23,7 +25,7 @@ export const defaultSettings: Settings = {
   publicBaseUrl: "",
   autoConvert: "off",
   autoScale: 1,
-  urlFormat: "{base}/{key}",
+  urlFormat: DEFAULT_URL_TEMPLATE,
 };
 
 export const URL_FORMAT_VARIABLES: { token: string; desc: string }[] = [

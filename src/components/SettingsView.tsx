@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Input, Label, Spinner } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
-import { formatUrl } from "@/lib/utils";
+import { DEFAULT_URL_TEMPLATE, formatUrl } from "@/lib/utils";
 import { defaultSettings, CONVERT_OPTIONS, SCALE_OPTIONS, type ConvertFormat, type Settings } from "@/lib/types";
 import {
   ArrowLeft,
@@ -123,7 +123,7 @@ export function SettingsView({
         endpoint: String(data.endpoint ?? ""),
         region: String(data.region ?? "auto") || "auto",
         publicBaseUrl: String(data.publicBaseUrl ?? data.public_base_url ?? ""),
-        urlFormat: String(data.urlFormat ?? data.url_format ?? "{base}/{key}") || "{base}/{key}",
+        urlFormat: String(data.urlFormat ?? data.url_format ?? DEFAULT_URL_TEMPLATE) || DEFAULT_URL_TEMPLATE,
         autoConvert: conv,
         autoScale: Number.isFinite(scaleRaw) && scaleRaw > 0 ? scaleRaw : 1,
       };
@@ -288,15 +288,15 @@ export function SettingsView({
           <PasteInput
             value={s.urlFormat}
             onChange={set("urlFormat")}
-            placeholder="{base}/{key}"
+            placeholder={DEFAULT_URL_TEMPLATE}
           />
           <p className="text-[10px] leading-relaxed text-zinc-500">
             Variabel: {"{base}"} Public Base URL, {"{key}"} key asli, {"{urlkey}"} key ter-encode, {"{name}"} nama file, {"{ext}"} ekstensi.
-            Default {"{base}/{key}"}.
+            Default {DEFAULT_URL_TEMPLATE}.
           </p>
           {s.publicBaseUrl && (
             <p className="break-all font-mono text-[10px] text-emerald-400/80">
-              Contoh: {formatUrl(s.urlFormat || "{base}/{key}", s.publicBaseUrl, "folder/gambar saya.png")}
+              Contoh: {formatUrl(s.urlFormat || DEFAULT_URL_TEMPLATE, s.publicBaseUrl, "folder/gambar saya.png")}
             </p>
           )}
         </div>
