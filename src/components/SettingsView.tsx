@@ -108,31 +108,33 @@ export function SettingsView({
       const { readTextFile } = await import("@tauri-apps/plugin-fs");
       const text = await readTextFile(file);
       const data = JSON.parse(text);
-      setS((prev) => {
-        // Merge: file export tidak berisi secret (dibuang demi keamanan),
-        // jaga secret yang sudah ada di form/keyring agar tidak terhapus diam-diam.
-        const convRaw = String(data.autoConvert ?? data.auto_convert ?? "off");
-        const conv = CONVERT_OPTIONS.some((o) => o.value === convRaw)
-          ? (convRaw as ConvertFormat)
-          : "off";
-        const scaleRaw = Number(data.autoScale ?? data.auto_scale ?? 1);
-        const next: Settings = {
-          accountId: String(data.accountId ?? data.account_id ?? ""),
-          accessKeyId: String(data.accessKeyId ?? data.access_key_id ?? ""),
-          secretAccessKey: String(
-            data.secretAccessKey ?? data.secret_access_key ?? prev.secretAccessKey
-          ),
-          bucket: String(data.bucket ?? ""),
-          endpoint: String(data.endpoint ?? ""),
-          region: String(data.region ?? "auto") || "auto",
-          publicBaseUrl: String(data.publicBaseUrl ?? data.public_base_url ?? ""),
-          urlFormat: String(data.urlFormat ?? data.url_format ?? "{base}/{key}") || "{base}/{key}",
-          autoConvert: conv,
-          autoScale: Number.isFinite(scaleRaw) && scaleRaw > 0 ? scaleRaw : 1,
-        };
-        return next;
-      });
-      toast("success", "Konfigurasi diimpor. Klik Save Settings untuk menyimpan.");
+      const convRaw = String(data.autoConvert ?? data.auto_convert ?? "off");
+      const conv = CONVERT_OPTIONS.some((o) => o.value === convRaw)
+        ? (convRaw as ConvertFormat)
+        : "off";
+      const scaleRaw = Number(data.autoScale ?? data.auto_scale ?? 1);
+      const next: Settings = {
+        accountId: String(data.accountId ?? data.account_id ?? ""),
+        accessKeyId: String(data.accessKeyId ?? data.access_key_id ?? ""),
+        secretAccessKey: String(
+          data.secretAccessKey ?? data.secret_access_key ?? ""
+        ),
+        bucket: String(data.bucket ?? ""),
+        endpoint: String(data.endpoint ?? ""),
+        region: String(data.region ?? "auto") || "auto",
+        publicBaseUrl: String(data.publicBaseUrl ?? data.public_base_url ?? ""),
+        urlFormat: String(data.urlFormat ?? data.url_format ?? "{base}/{key}") || "{base}/{key}",
+        autoConvert: conv,
+        autoScale: Number.isFinite(scaleRaw) && scaleRaw > 0 ? scaleRaw : 1,
+      };
+      // Auto-save + langsung terhubung: tujuan import = setup cepat,
+      // tidak perlu klik Save manual.
+      await api.saveSettings(next);
+      setS(next);
+      setSecretStored(next.secretAccessKey.trim().length > 0);
+      storedSecretRef.current = next.secretAccessKey;
+      toast("success", "Konfigurasi diimpor dan tersimpan. Menghubungkan...");
+      onSaved(next);
     } catch (e) {
       toast("error", `Import gagal: ${String(e)}`);
     } finally {
@@ -148,25 +150,20 @@ export function SettingsView({
     if (!file) return;
     setExporting(true);
     try {
-      // Fail-fast tanpa fallback: tolak export kalau ada secret (risiko kebocoran file JSON)
-      const hasSecret = effective().secretAccessKey.trim().length > 0;
-      if (hasSecret) {
-        const plain = { ...s };
-        plain.secretAccessKey = "";
-        const { writeFile } = await import("@tauri-apps/plugin-fs");
-        await writeFile(
-          file,
-          new TextEncoder().encode(JSON.stringify(plain, null, 2))
-        );
-        toast(
-          "success",
-          "Konfigurasi diekspor (tanpa Secret Access Key)."
-        );
-      } else {
-        const { writeFile } = await import("@tauri-apps/plugin-fs");
-        await writeFile(file, new TextEncoder().encode(JSON.stringify(s, null, 2)));
-        toast("success", "Konfigurasi diekspor.");
-      }
+      // Export lengkap TERMASUK secret: tujuan export/import adalah
+      // setup cepat di mesin lain tanpa membuat token baru.
+      const eff = effective();
+      const { writeFile } = await import("@tauri-apps/plugin-fs");
+      await writeFile(
+        file,
+        new TextEncoder().encode(JSON.stringify(eff, null, 2))
+      );
+      toast(
+        "success",
+        eff.secretAccessKey
+          ? "Konfigurasi diekspor lengkap (termasuk Secret Access Key). Jaga file ini."
+          : "Konfigurasi diekspor (secret kosong di mesin ini)."
+      );
     } catch (e) {
       toast("error", `Export gagal: ${String(e)}`);
     } finally {
