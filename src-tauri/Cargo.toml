@@ -1,0 +1,33 @@
+[package]
+name = "ciora-r2-manager"
+version = "0.1.0"
+description = "Desktop GUI untuk mengelola file & folder di Cloudflare R2"
+authors = ["Kyu"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "ciora_r2_manager_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+aws-config = "1"
+aws-sdk-s3 = "1"
+aws-credential-types = "1"
+aws-smithy-types = "1"
+tokio = { version = "1", features = ["full"] }
+mime_guess = "2"
+dirs = "6"
+keyring = "3"
+urlencoding = "2"
+log = "0.4"
+tauri-plugin-log = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"

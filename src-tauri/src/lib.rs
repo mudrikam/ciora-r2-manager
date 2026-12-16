@@ -1,0 +1,131 @@
+mod r2;
+mod settings;
+
+use settings::Settings;
+
+#[tauri::command]
+async fn load_settings() -> Result<Settings, String> {
+    settings::load().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn save_settings(s: Settings) -> Result<(), String> {
+    settings::save(&s).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn clear_settings() -> Result<(), String> {
+    settings::clear().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn test_connection(s: Settings) -> Result<(), String> {
+    r2::test(&s).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_dir(s: Settings, prefix: String) -> Result<r2::DirListing, String> {
+    r2::list_dir(&s, &prefix).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn head_object(s: Settings, key: String) -> Result<r2::ObjectHead, String> {
+    r2::head_object(&s, &key).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn prefix_stats(s: Settings, prefix: String) -> Result<r2::PrefixStats, String> {
+    r2::prefix_stats(&s, &prefix).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn upload_files(
+    s: Settings,
+    items: Vec<r2::UploadItem>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    r2::upload_files(&s, &items, &app).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn create_folder(s: Settings, prefix: String) -> Result<(), String> {
+    r2::create_folder(&s, &prefix).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_keys(s: Settings, keys: Vec<String>) -> Result<(), String> {
+    r2::delete_keys(&s, &keys).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_prefix(s: Settings, prefix: String) -> Result<u64, String> {
+    r2::delete_prefix(&s, &prefix).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn rename_object(s: Settings, src: String, dst: String) -> Result<(), String> {
+    r2::rename_object(&s, &src, &dst).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn rename_prefix(
+    s: Settings,
+    src: String,
+    dst: String,
+    app: tauri::AppHandle,
+) -> Result<u64, String> {
+    r2::rename_prefix(&s, &src, &dst, &app).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn update_metadata(
+    s: Settings,
+    key: String,
+    content_type: Option<String>,
+    cache_control: Option<String>,
+) -> Result<(), String> {
+    r2::update_metadata(&s, &key, content_type, cache_control)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn expand_paths(paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
+    r2::expand_paths(&paths, &prefix)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            if cfg!(debug_assertions) {
+                app.handle().plugin(
+                    tauri_plugin_log::Builder::default()
+                        .level(log::LevelFilter::Info)
+                        .build(),
+                )?;
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_settings,
+            save_settings,
+            clear_settings,
+            test_connection,
+            list_dir,
+            head_object,
+            prefix_stats,
+            upload_files,
+            create_folder,
+            delete_keys,
+            delete_prefix,
+            rename_object,
+            rename_prefix,
+            update_metadata,
+            expand_paths
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

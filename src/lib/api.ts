@@ -1,0 +1,53 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { Settings } from "./types";
+
+export const api = {
+  loadSettings: () => invoke<Settings>("load_settings"),
+  saveSettings: (s: Settings) => invoke<void>("save_settings", { s }),
+  clearSettings: () => invoke<void>("clear_settings"),
+  testConnection: (s: Settings) => invoke<void>("test_connection", { s }),
+  listDir: (s: Settings, prefix: string) =>
+    invoke<DirListing>("list_dir", { s, prefix }),
+  headObject: (s: Settings, key: string) =>
+    invoke<ObjectHead>("head_object", { s, key }),
+  prefixStats: (s: Settings, prefix: string) =>
+    invoke<PrefixStats>("prefix_stats", { s, prefix }),
+  uploadFiles: (s: Settings, items: UploadItem[]) =>
+    invoke<void>("upload_files", { s, items }),
+  createFolder: (s: Settings, prefix: string) =>
+    invoke<void>("create_folder", { s, prefix }),
+  deleteKeys: (s: Settings, keys: string[]) =>
+    invoke<void>("delete_keys", { s, keys }),
+  deletePrefix: (s: Settings, prefix: string) =>
+    invoke<number>("delete_prefix", { s, prefix }),
+  renameObject: (s: Settings, src: string, dst: string) =>
+    invoke<void>("rename_object", { s, src, dst }),
+  renamePrefix: (s: Settings, src: string, dst: string) =>
+    invoke<number>("rename_prefix", { s, src, dst }),
+  updateMetadata: (
+    s: Settings,
+    key: string,
+    contentType?: string,
+    cacheControl?: string
+  ) =>
+    invoke<void>("update_metadata", { s, key, contentType, cacheControl }),
+  expandPaths: (paths: string[], prefix: string) =>
+    invoke<UploadItem[]>("expand_paths", { paths, prefix }),
+};
+
+export type DirListing = { folders: string[]; files: FileEntry[] };
+export type FileEntry = {
+  key: string;
+  size: number;
+  lastModified?: string | null;
+};
+export type ObjectHead = {
+  key: string;
+  size: number;
+  contentType?: string | null;
+  cacheControl?: string | null;
+  etag?: string | null;
+  lastModified?: string | null;
+};
+export type PrefixStats = { count: number; totalSize: number };
+export type UploadItem = { path: string; key: string; size: number };
