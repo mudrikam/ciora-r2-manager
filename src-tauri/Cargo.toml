@@ -28,6 +28,10 @@ dirs = "6"
 keyring = { version = "3", features = ["windows-native"] }
 urlencoding = "2"
 base64 = "0.22"
+image = "0.25"
+imgref = "1"
+rgb = "0.8"
+ravif = { version = "0.13", default-features = false, features = ["threading"] }
 log = "0.4"
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"

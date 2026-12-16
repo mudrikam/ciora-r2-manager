@@ -4,6 +4,44 @@ use std::path::PathBuf;
 const APP_NAME: &str = "CioraR2Manager";
 const SECRET_USER: &str = "secret_access_key";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConvertFormat {
+    Off,
+    Webp,
+    Jpeg,
+    Png,
+    Avif,
+}
+
+impl Default for ConvertFormat {
+    fn default() -> Self {
+        Self::Off
+    }
+}
+
+impl ConvertFormat {
+    pub fn from_str_loose(s: &str) -> Self {
+        match s.trim().to_lowercase().as_str() {
+            "webp" => Self::Webp,
+            "jpeg" | "jpg" => Self::Jpeg,
+            "png" => Self::Png,
+            "avif" => Self::Avif,
+            _ => Self::Off,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Webp => "webp",
+            Self::Jpeg => "jpeg",
+            Self::Png => "png",
+            Self::Avif => "avif",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -14,6 +52,8 @@ pub struct Settings {
     pub endpoint: String,
     pub region: String,
     pub public_base_url: String,
+    pub auto_convert: ConvertFormat,
+    pub auto_scale: f64,
 }
 
 impl Default for Settings {
@@ -26,6 +66,8 @@ impl Default for Settings {
             endpoint: String::new(),
             region: "auto".into(),
             public_base_url: String::new(),
+            auto_convert: ConvertFormat::Off,
+            auto_scale: 1.0,
         }
     }
 }
@@ -84,6 +126,9 @@ pub fn load() -> Result<Settings, String> {
                 }
             };
             s.public_base_url = get("public_base_url");
+            s.auto_convert = ConvertFormat::from_str_loose(&get("auto_convert"));
+            let sc = get("auto_scale").parse::<f64>().unwrap_or(1.0);
+            s.auto_scale = if sc > 0.0 { sc } else { 1.0 };
         }
     }
     s.secret_access_key = read_secret();
@@ -99,6 +144,8 @@ pub fn save(s: &Settings) -> Result<(), String> {
         "endpoint": s.endpoint,
         "region": s.region,
         "public_base_url": s.public_base_url,
+        "auto_convert": s.auto_convert.as_str(),
+        "auto_scale": s.auto_scale,
     });
     let path = config_file()?;
     fs::write(&path, serde_json::to_string_pretty(&data).unwrap())

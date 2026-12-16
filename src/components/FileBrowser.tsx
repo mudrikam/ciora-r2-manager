@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { IconFor } from "@/components/icons";
 import { api, type DirListing, type FileEntry } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { baseName, cn, fmtEpoch, humanSize, publicUrl } from "@/lib/utils";
+import { baseName, cn, fmtEpoch, humanSize, publicUrl, setUiPref, uiPref } from "@/lib/utils";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -14,7 +14,10 @@ import {
   Eye,
   FolderPlus,
   Link,
+  LayoutGrid,
   MoreHorizontal,
+  List,
+  FolderOpen,
   Pencil,
   RefreshCw,
   Search,
@@ -50,12 +53,12 @@ export function FileBrowser({
   onOpenSettings: () => void;
   onSelect: (t: { type: "file" | "folder"; key: string } | null) => void;
 }) {
-  const [prefix, setPrefix] = useState("");
+  const [prefix, setPrefix] = useState(() => uiPref<string>("prefix") ?? "");
   const [listing, setListing] = useState<DirListing | null>(null);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [sortAsc, setSortAsc] = useState(true);
+  const [sortKey, setSortKey] = useState<SortKey>(() => uiPref<SortKey>("sortKey") ?? "name");
+  const [sortAsc, setSortAsc] = useState(() => uiPref<boolean>("sortAsc") ?? true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     done: number;
@@ -66,6 +69,19 @@ export function FileBrowser({
   const [dragOver, setDragOver] = useState(false);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [selected, setSelected] = useState<Row | null>(null);
+  const [gridMode, setGridMode] = useState(() => uiPref<boolean>("gridMode") ?? false);
+
+  // Persist preferensi UI setiap berubah
+  useEffect(() => {
+    setUiPref("prefix", prefix);
+  }, [prefix]);
+  useEffect(() => {
+    setUiPref("gridMode", gridMode);
+  }, [gridMode]);
+  useEffect(() => {
+    setUiPref("sortKey", sortKey);
+    setUiPref("sortAsc", sortAsc);
+  }, [sortKey, sortAsc]);
 
   const refresh = useCallback(
     async (p: string) => {
@@ -361,11 +377,12 @@ export function FileBrowser({
 
   return (
     <div className="flex h-full flex-col">
-      {/* Toolbar */}
-      <div className="flex h-14 shrink-0 items-center gap-2 px-4">
+      {/* Breadcrumb baris terpisah (full width) */}
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-zinc-800/60 px-4">
         <Button
           variant="ghost"
           size="icon"
+          className="h-7 w-7"
           disabled={!prefix || loading}
           onClick={() => setPrefix(parent())}
           aria-label="Kembali"
@@ -385,6 +402,23 @@ export function FileBrowser({
             </span>
           ))}
         </div>
+      </div>
+
+      {/* Toolbar aksi */}
+      <div className="flex h-12 shrink-0 items-center gap-2 px-4">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setGridMode(!gridMode)}
+          aria-label={gridMode ? "Tampilan list" : "Tampilan grid"}
+          title={gridMode ? "Tampilan list" : "Tampilan grid"}
+        >
+          {gridMode ? (
+            <List className="h-4 w-4" />
+          ) : (
+            <LayoutGrid className="h-4 w-4" />
+          )}
+        </Button>
         <div className="relative w-52">
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
           <Input
@@ -429,19 +463,21 @@ export function FileBrowser({
         </div>
       )}
 
-      {/* Table header */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800 px-4 pb-2 text-[11px] font-medium text-zinc-500">
-        <button className="flex flex-1 items-center gap-1" onClick={() => toggleSort("name")}>
-          Nama <ArrowUpDown className="h-3 w-3" />
-        </button>
-        <button className="flex w-24 items-center gap-1" onClick={() => toggleSort("size")}>
-          Ukuran <ArrowUpDown className="h-3 w-3" />
-        </button>
-        <button className="flex w-36 items-center gap-1" onClick={() => toggleSort("date")}>
-          Diubah <ArrowUpDown className="h-3 w-3" />
-        </button>
-        <div className="w-[92px]" />
-      </div>
+      {/* Table header (list mode) */}
+      {!gridMode && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800 px-4 pb-2 text-[11px] font-medium text-zinc-500">
+          <button className="flex flex-1 items-center gap-1" onClick={() => toggleSort("name")}>
+            Nama <ArrowUpDown className="h-3 w-3" />
+          </button>
+          <button className="flex w-24 items-center gap-1" onClick={() => toggleSort("size")}>
+            Ukuran <ArrowUpDown className="h-3 w-3" />
+          </button>
+          <button className="flex w-36 items-center gap-1" onClick={() => toggleSort("date")}>
+            Diubah <ArrowUpDown className="h-3 w-3" />
+          </button>
+          <div className="w-[92px]" />
+        </div>
+      )}
 
       {/* Rows */}
       <div
@@ -458,7 +494,55 @@ export function FileBrowser({
             </p>
           </div>
         )}
-        {rows.map((row) => {
+
+        {/* Grid mode: kartu dengan thumbnail */}
+        {gridMode && rows.length > 0 && (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2 p-2">
+            {rows.map((row) => {
+              const isFolder = row.type === "folder";
+              const key = row.key;
+              const name = baseName(key);
+              return (
+                <button
+                  key={key}
+                  className={cn(
+                    "flex flex-col items-center gap-1.5 rounded-xl p-2 text-center hover:bg-[#202024]",
+                    selected?.key === key && "bg-[#202024]"
+                  )}
+                  onClick={() => {
+                    setSelected(row);
+                    onSelect(
+                      isFolder
+                        ? { type: "folder", key }
+                        : { type: "file", key: row.entry.key }
+                    );
+                    if (isFolder) setPrefix(key);
+                  }}
+                  onDoubleClick={() => {
+                    if (isFolder) setPrefix(key);
+                    else if (isImage(name)) setPreviewKey(key);
+                  }}
+                >
+                  <div className="flex h-[100px] w-full items-center justify-center overflow-hidden rounded-lg bg-[#0f0f12]">
+                    {isFolder ? (
+                      <FolderOpen className="h-10 w-10 text-zinc-500" />
+                    ) : isImage(name) ? (
+                      <GridThumb settings={settings} objKey={key} />
+                    ) : (
+                      <IconFor name={name} />
+                    )}
+                  </div>
+                  <span className="w-full truncate text-[11px] text-zinc-300">
+                    {name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* List mode */}
+        {!gridMode && rows.map((row) => {
           const isFolder = row.type === "folder";
           const key = row.key;
           const name = baseName(key);
@@ -765,6 +849,53 @@ function MenuItem({
       {icon}
       {label}
     </button>
+  );
+}
+
+function GridThumb({ settings, objKey }: { settings: Settings; objKey: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setSrc(null);
+    setFailed(false);
+    (async () => {
+      try {
+        const b64 = await api.getObjectData(settings, objKey);
+        if (!alive) return;
+        const l = objKey.toLowerCase();
+        const ct = l.endsWith(".png")
+          ? "image/png"
+          : l.endsWith(".webp")
+            ? "image/webp"
+            : l.endsWith(".avif")
+              ? "image/avif"
+              : l.endsWith(".gif")
+                ? "image/gif"
+                : l.endsWith(".bmp")
+                  ? "image/bmp"
+                  : "image/jpeg";
+        setSrc(`data:${ct};base64,${b64}`);
+      } catch {
+        if (alive) setFailed(true);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [settings, objKey]);
+
+  if (failed) return <IconFor name={objKey} />;
+  if (!src) return <Spinner className="h-4 w-4" />;
+  return (
+    <img
+      src={src}
+      alt=""
+      className="h-full w-full object-cover"
+      draggable={false}
+      loading="lazy"
+    />
   );
 }
 

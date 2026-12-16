@@ -237,17 +237,40 @@ pub async fn upload_files(
 ) -> Result<(), String> {
     use aws_sdk_s3::primitives::ByteStream;
     let c = client(s)?;
+    let do_convert = s.auto_convert != crate::settings::ConvertFormat::Off;
+    let needs_scale = (s.auto_scale - 1.0).abs() > f64::EPSILON;
     for item in items {
-        let ct = mime_guess::from_path(&item.path)
+        let mut key = item.key.clone();
+        let mut ct = mime_guess::from_path(&item.path)
             .first_raw()
             .unwrap_or("application/octet-stream")
             .to_string();
-        let body = ByteStream::from_path(&item.path).await.map_err(|e| e.to_string())?;
+        let body: ByteStream = if (do_convert || needs_scale)
+            && crate::convert::is_image_path(&item.path)
+        {
+            // Baca file, convert/scale in-memory, upload hasilnya.
+            let raw = tokio::fs::read(&item.path)
+                .await
+                .map_err(|e| format!("Baca file gagal: {e}"))?;
+            let res = tokio::task::spawn_blocking({
+                let fmt = s.auto_convert;
+                let scale = s.auto_scale;
+                let path = item.path.clone();
+                move || crate::convert::convert_and_scale(&raw, &path, fmt, scale)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e)?;
+            key = crate::convert::replace_ext(&key, &res.ext);
+            ct = res.content_type;
+            ByteStream::from(res.data)
+        } else {
+            ByteStream::from_path(&item.path).await.map_err(|e| e.to_string())?
+        };
         c.put_object()
             .bucket(s.bucket.trim())
-            .key(&item.key)
+            .key(&key)
             .content_type(ct)
-            .content_length(item.size as i64)
             .body(body)
             .send()
             .await
@@ -256,7 +279,7 @@ pub async fn upload_files(
         let _ = app.emit(
             "upload-progress",
             ProgressEvent {
-                key: item.key.clone(),
+                key: key.clone(),
                 uploaded: item.size,
                 total: item.size,
             },

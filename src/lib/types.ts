@@ -1,3 +1,5 @@
+export type ConvertFormat = "off" | "webp" | "jpeg" | "png" | "avif";
+
 export type Settings = {
   accountId: string;
   accessKeyId: string;
@@ -6,6 +8,8 @@ export type Settings = {
   endpoint: string;
   region: string;
   publicBaseUrl: string;
+  autoConvert: ConvertFormat;
+  autoScale: number;
 };
 
 export const defaultSettings: Settings = {
@@ -16,4 +20,25 @@ export const defaultSettings: Settings = {
   endpoint: "",
   region: "auto",
   publicBaseUrl: "",
+  autoConvert: "off",
+  autoScale: 1,
 };
+
+export const SCALE_OPTIONS = [
+  { value: 0.25, label: "0.25x" },
+  { value: 0.5, label: "0.5x" },
+  { value: 0.75, label: "0.75x" },
+  { value: 1, label: "1x (off)" },
+  { value: 1.5, label: "1.5x" },
+  { value: 2, label: "2x" },
+  { value: 3, label: "3x" },
+  { value: 4, label: "4x" },
+];
+
+export const CONVERT_OPTIONS: { value: ConvertFormat; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "webp", label: "WebP" },
+  { value: "jpeg", label: "JPEG" },
+  { value: "png", label: "PNG" },
+  { value: "avif", label: "AVIF" },
+];

@@ -4,6 +4,7 @@ import { FileBrowser } from "@/components/FileBrowser";
 import { PropertiesPanel } from "@/components/PropertiesPanel";
 import { ToastHost, toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { setUiPref, uiPref } from "@/lib/utils";
 import type { Settings } from "@/lib/types";
 import { AppWindow } from "lucide-react";
 
@@ -16,8 +17,15 @@ export default function App() {
   const [view, setView] = useState<View>("loading");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
-  // Panel dinamis: min 320px, default 380px, max 45% lebar window
-  const [panelWidth, setPanelWidth] = useState(380);
+  // Panel dinamis: min 320px, default 380px, max 45% lebar window (persist)
+  const [panelWidth, setPanelWidth] = useState(() => {
+    const saved = uiPref<number>("panelWidth");
+    return saved && saved >= 320 ? saved : 380;
+  });
+
+  useEffect(() => {
+    setUiPref("panelWidth", panelWidth);
+  }, [panelWidth]);
 
   useEffect(() => {
     const onResize = () => {
@@ -68,9 +76,17 @@ export default function App() {
           initial={settings}
           onSaved={(s) => {
             setSettings(s);
+            setTarget(null);
             setView("browser");
           }}
-          onBack={settings && view === "settings" ? () => setView("browser") : undefined}
+          onBack={
+            settings && view === "settings"
+              ? () => {
+                  setTarget(null);
+                  setView("browser");
+                }
+              : undefined
+          }
         />
         <ToastHost />
       </div>

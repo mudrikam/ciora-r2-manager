@@ -4,7 +4,7 @@ import { toast } from "@/components/ui/toast";
 import { api, type ObjectHead, type PrefixStats } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 import { baseName, fmtEpoch, humanSize, publicUrl } from "@/lib/utils";
-import { Copy, ExternalLink, KeyRound, Pencil, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, KeyRound, Link, Pencil, Trash2 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 type Target =
@@ -41,8 +41,10 @@ export function PropertiesPanel({
   const [head, setHead] = useState<ObjectHead | null>(null);
   const [stats, setStats] = useState<PrefixStats | null>(null);
   const [loading, setLoading] = useState(false);
+  const [notFound, setNotFound] = useState<string | null>(null);
 
   useEffect(() => {
+    setNotFound(null);
     setHead(null);
     setStats(null);
     if (!target) return;
@@ -52,7 +54,10 @@ export function PropertiesPanel({
         if (target.type === "file") setHead(await api.headObject(settings, target.key));
         else setStats(await api.prefixStats(settings, target.key));
       } catch (e) {
-        toast("error", String(e));
+        // File tidak ditemukan: tampilkan inline, tidak spam toast
+        setHead(null);
+        setStats(null);
+        setNotFound(String(e));
       } finally {
         setLoading(false);
       }
@@ -84,9 +89,18 @@ export function PropertiesPanel({
         </div>
       )}
 
+      {notFound && (
+        <div className="flex flex-col gap-1 rounded-xl border border-zinc-800 bg-[#18181b] p-3">
+          <span className="text-xs text-zinc-400">Objek tidak dapat dimuat:</span>
+          <span className="break-all text-[10px] text-zinc-500">{notFound}</span>
+        </div>
+      )}
+
       {target.type === "file" && head && (
         <>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">File</h3>
+          <h3 className="shrink-0 truncate text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            {baseName(target.key)}
+          </h3>
           {isImage(target.key) && (
             <Thumb settings={settings} objKey={target.key} onOpenPreview={() => {
               window.dispatchEvent(
@@ -94,62 +108,59 @@ export function PropertiesPanel({
               );
             }} />
           )}
-          <Field label="Nama" value={baseName(target.key)} />
-          <Field label="Key" value={target.key} mono />
-          <Field label="Ukuran" value={humanSize(head.size)} />
-          <Field label="Terakhir diubah" value={fmtEpoch(head.lastModified)} />
-          <Field label="Content-Type" value={head.contentType ?? "-"} mono />
-          <Field label="Cache-Control" value={head.cacheControl ?? "-"} mono />
-          <Field label="ETag" value={head.etag ?? "-"} mono />
 
-          <div className="mt-1 flex flex-col gap-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start"
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
               onClick={() => copy(url || target.key, url ? "URL" : "Key")}
+              aria-label="Copy Public URL"
+              title="Copy Public URL"
             >
-              <Copy className="h-3.5 w-3.5" />
-              Copy {url ? "Public URL" : "Key"}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start"
+              <Link className="h-3.5 w-3.5" />
+            </button>
+            <button
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
               onClick={() => copy(target.key, "Key")}
+              aria-label="Copy Key"
+              title="Copy Key"
             >
               <KeyRound className="h-3.5 w-3.5" />
-              Copy Key
-            </Button>
+            </button>
             {url && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="justify-start"
+              <button
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
                 onClick={() => openUrl(url).catch(() => toast("error", "Gagal membuka browser."))}
+                aria-label="Buka di Browser"
+                title="Buka di Browser"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                Buka di Browser
-              </Button>
+              </button>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start"
+            <button
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
               onClick={() => onRename(target)}
+              aria-label="Rename"
+              title="Rename"
             >
               <Pencil className="h-3.5 w-3.5" />
-              Rename
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start text-zinc-400 hover:bg-red-600 hover:text-white"
+            </button>
+            <button
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-red-600 hover:text-white"
               onClick={() => onDelete(target)}
+              aria-label="Hapus"
+              title="Hapus"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Hapus
-            </Button>
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <Field label="Key" value={target.key} mono />
+            <Field label="Ukuran" value={humanSize(head.size)} />
+            <Field label="Terakhir diubah" value={fmtEpoch(head.lastModified)} />
+            <Field label="Content-Type" value={head.contentType ?? "-"} mono />
+            <Field label="Cache-Control" value={head.cacheControl ?? "-"} mono />
+            <Field label="ETag" value={head.etag ?? "-"} mono />
           </div>
 
           <MetadataEditor
@@ -162,39 +173,38 @@ export function PropertiesPanel({
 
       {target.type === "folder" && stats && (
         <>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Folder</h3>
+          <div className="flex shrink-0 items-center gap-1">
+            <h3 className="mr-auto min-w-0 truncate text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              {baseName(target.key)}
+            </h3>
+            <button
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
+              onClick={() => copy(target.key, "Prefix")}
+              aria-label="Copy Prefix"
+              title="Copy Prefix"
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </button>
+            <button
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
+              onClick={() => onRename(target)}
+              aria-label="Rename"
+              title="Rename"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-red-600 hover:text-white"
+              onClick={() => onDelete(target)}
+              aria-label="Hapus"
+              title="Hapus"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
           <Field label="Prefix" value={target.key} mono />
           <Field label="Jumlah objek" value={String(stats.count)} />
           <Field label="Total ukuran" value={humanSize(stats.totalSize)} />
-          <div className="mt-1 flex flex-col gap-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start"
-              onClick={() => copy(target.key, "Prefix")}
-            >
-              <Copy className="h-3.5 w-3.5" />
-              Copy Prefix
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start"
-              onClick={() => onRename(target)}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Rename
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start text-zinc-400 hover:bg-red-600 hover:text-white"
-              onClick={() => onDelete(target)}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Hapus
-            </Button>
-          </div>
         </>
       )}
     </div>

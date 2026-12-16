@@ -5,6 +5,24 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+// Preferensi UI persist (localStorage, per-device; bukan data sensitif)
+export function uiPref<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(`cr2m-ui-${key}`);
+    return raw === null ? null : (JSON.parse(raw) as T);
+  } catch {
+    return null;
+  }
+}
+
+export function setUiPref(key: string, value: unknown) {
+  try {
+    localStorage.setItem(`cr2m-ui-${key}`, JSON.stringify(value));
+  } catch {
+    // storage penuh/ditolak: preferensi tidak kritis, abaikan
+  }
+}
+
 export function humanSize(n: number): string {
   let v = Number(n) || 0;
   for (const unit of ["B", "KB", "MB", "GB", "TB"]) {

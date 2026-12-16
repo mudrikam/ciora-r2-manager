@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Input, Label, Spinner } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
-import { defaultSettings, type Settings } from "@/lib/types";
+import { defaultSettings, CONVERT_OPTIONS, SCALE_OPTIONS, type ConvertFormat, type Settings } from "@/lib/types";
 import {
   ArrowLeft,
   Check,
@@ -10,6 +10,8 @@ import {
   Download,
   Eye,
   EyeOff,
+  ImageIcon,
+  Maximize2,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -108,6 +110,11 @@ export function SettingsView({
       setS((prev) => {
         // Merge: file export tidak berisi secret (dibuang demi keamanan),
         // jaga secret yang sudah ada di form/keyring agar tidak terhapus diam-diam.
+        const convRaw = String(data.autoConvert ?? data.auto_convert ?? "off");
+        const conv = CONVERT_OPTIONS.some((o) => o.value === convRaw)
+          ? (convRaw as ConvertFormat)
+          : "off";
+        const scaleRaw = Number(data.autoScale ?? data.auto_scale ?? 1);
         const next: Settings = {
           accountId: String(data.accountId ?? data.account_id ?? ""),
           accessKeyId: String(data.accessKeyId ?? data.access_key_id ?? ""),
@@ -118,6 +125,8 @@ export function SettingsView({
           endpoint: String(data.endpoint ?? ""),
           region: String(data.region ?? "auto") || "auto",
           publicBaseUrl: String(data.publicBaseUrl ?? data.public_base_url ?? ""),
+          autoConvert: conv,
+          autoScale: Number.isFinite(scaleRaw) && scaleRaw > 0 ? scaleRaw : 1,
         };
         return next;
       });
@@ -274,6 +283,55 @@ export function SettingsView({
         <div className="grid gap-1.5">
           <Label>Public Base URL (opsional)</Label>
           <PasteInput value={s.publicBaseUrl} onChange={set("publicBaseUrl")} placeholder="https://bucket.example.com" />
+        </div>
+
+        <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-[#18181b] p-5">
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-400">
+            <ImageIcon className="h-3.5 w-3.5" />
+            Auto Convert (saat upload)
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {CONVERT_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                onClick={() => setS({ ...s, autoConvert: o.value as ConvertFormat })}
+                className={
+                  "h-7 rounded-full px-3 text-xs font-medium transition-colors " +
+                  (s.autoConvert === o.value
+                    ? "bg-white text-black"
+                    : "bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-200")
+                }
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-400">
+            <Maximize2 className="h-3.5 w-3.5" />
+            Auto Scale
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {SCALE_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                onClick={() => setS({ ...s, autoScale: o.value })}
+                className={
+                  "h-7 rounded-full px-3 text-xs font-medium transition-colors " +
+                  (s.autoScale === o.value
+                    ? "bg-white text-black"
+                    : "bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-200")
+                }
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          {s.autoConvert !== "off" || s.autoScale !== 1 ? (
+            <p className="text-[10px] text-zinc-500">
+              Upload image otomatis {s.autoConvert !== "off" ? `diconvert ke ${s.autoConvert.toUpperCase()} ` : ""}
+              {s.autoScale !== 1 ? `dan di-scale ${s.autoScale}x` : ""}. Ekstensi file di R2 menyesuaikan hasil.
+            </p>
+          ) : null}
         </div>
 
         {status && (
