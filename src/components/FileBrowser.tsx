@@ -24,10 +24,12 @@ import {
   Files,
   HardDrive,
   Check,
+  FolderInput,
+  Trash2,
+  X,
   Pencil,
   RefreshCw,
   Search,
-  Trash2,
   Upload,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -40,6 +42,8 @@ type Row =
 type SortKey = "name" | "size" | "date";
 type ConfirmState =
   | { kind: "delete"; row: Row; count?: number }
+  | { kind: "deleteBatch"; keys: string[] }
+  | { kind: "moveBatch"; keys: string[] }
   | { kind: "rename"; row: Row; name: string }
   | { kind: "newFolder" }
   | null;
@@ -80,6 +84,7 @@ export function FileBrowser({
   const [gridMode, setGridMode] = useState(() => uiPref<boolean>("gridMode") ?? false);
   const [urlDialog, setUrlDialog] = useState(false);
   const [urlInput, setUrlInput] = useState("");
+  const [moveTarget, setMoveTarget] = useState("");
   const [urlUploading, setUrlUploading] = useState(false);
   const [conflictResolve, setConflictResolve] = useState<{
     names: string[];
@@ -381,36 +386,13 @@ export function FileBrowser({
       } else if (e.key === "Escape" && selectedKeys.size > 0) {
         clearSelection();
       } else if (
-        (e.key === "Delete" || e.key === "a") &&
-        selectedKeys.size > 0 &&
-        (e.key === "Delete" ? true : e.ctrlKey)
+        (e.key === "Delete" || (e.key === "a" && e.ctrlKey)) &&
+        selectedKeys.size > 0
       ) {
-        // Delete = hapus semua terpilih; Ctrl+A = pilih semua
         e.preventDefault();
         if (e.key === "Delete") {
-          const keys = Array.from(selectedKeys);
-          if (
-            window.confirm(
-              `Hapus ${keys.length} item terpilih (termasuk isi folder)?`
-            )
-          ) {
-            (async () => {
-              setBusy(keys[0]);
-              try {
-                for (const k of keys) {
-                  if (k.endsWith("/")) await api.deletePrefix(settings, k);
-                  else await api.deleteKeys(settings, [k]);
-                }
-                toast("success", `${keys.length} item dihapus.`);
-                clearSelection();
-                await refresh(prefix);
-              } catch (err) {
-                toast("error", String(err));
-              } finally {
-                setBusy(null);
-              }
-            })();
-          }
+          // WAJIB konfirmasi via Dialog app (window.confirm tidak jalan di Tauri)
+          setConfirm({ kind: "deleteBatch", keys: Array.from(selectedKeys) });
         } else {
           setSelectedKeys(new Set(rows.map((r) => r.key)));
         }
@@ -464,6 +446,60 @@ export function FileBrowser({
       }
       if (selected?.key === row.key) setSelected(null);
       setConfirm(null);
+      await refresh(prefix);
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const doDeleteBatch = async () => {
+    if (!confirm || confirm.kind !== "deleteBatch") return;
+    const keys = confirm.keys;
+    setBusy("__batch__");
+    try {
+      for (const k of keys) {
+        if (k.endsWith("/")) await api.deletePrefix(settings, k);
+        else await api.deleteKeys(settings, [k]);
+      }
+      toast("success", `${keys.length} item dihapus.`);
+      setConfirm(null);
+      clearSelection();
+      await refresh(prefix);
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const doMoveBatch = async () => {
+    if (!confirm || confirm.kind !== "moveBatch") return;
+    const keys = confirm.keys;
+    const dst = moveTarget.trim().replace(/^\/+|\/+$/g, "");
+    if (!dst) {
+      toast("error", "Folder tujuan wajib diisi.");
+      return;
+    }
+    const dstPrefix = `${dst}/`;
+    if (keys.some((k) => k.startsWith(dstPrefix))) {
+      toast("error", "Tujuan overlap dengan folder terpilih.");
+      return;
+    }
+    setBusy("__batch__");
+    try {
+      for (const k of keys) {
+        const name = baseName(k);
+        if (k.endsWith("/")) {
+          await api.renamePrefix(settings, k, `${dstPrefix}${name}/`);
+        } else {
+          await api.renameObject(settings, k, `${dstPrefix}${name}`);
+        }
+      }
+      toast("success", `${keys.length} item dipindahkan ke /${dstPrefix}`);
+      setConfirm(null);
+      clearSelection();
       await refresh(prefix);
     } catch (e) {
       toast("error", String(e));
@@ -563,7 +599,7 @@ export function FileBrowser({
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       {/* Breadcrumb baris terpisah (full width) */}
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-zinc-800/60 px-4">
         <Button
@@ -818,6 +854,35 @@ export function FileBrowser({
         })}
       </div>
 
+      {/* Selection action bar (multi-select) */}
+      {selectedKeys.size > 1 && !uploadProgress && (
+        <div className="pointer-events-auto absolute bottom-12 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-zinc-700 bg-[#18181b] px-3 py-2 shadow-2xl">
+          <span className="px-1.5 text-xs font-medium text-blue-400">
+            {selectedKeys.size} dipilih
+          </span>
+          <span className="h-4 w-px bg-zinc-700" />
+          <Button
+            variant="ghost"
+            onClick={() => setConfirm({ kind: "moveBatch", keys: Array.from(selectedKeys) })}
+          >
+            <FolderInput className="h-4 w-4" />
+            Pindahkan
+          </Button>
+          <Button
+            variant="ghost"
+            className="text-red-400 hover:bg-red-950 hover:text-red-300"
+            onClick={() => setConfirm({ kind: "deleteBatch", keys: Array.from(selectedKeys) })}
+          >
+            <Trash2 className="h-4 w-4" />
+            Hapus
+          </Button>
+          <span className="h-4 w-px bg-zinc-700" />
+          <Button variant="ghost" onClick={clearSelection}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
+
       {/* Status bar */}
       <div className="flex h-8 shrink-0 items-center gap-4 border-t border-zinc-800 px-4 text-[11px] text-zinc-500">
         <span className="flex items-center gap-1.5">
@@ -963,6 +1028,78 @@ export function FileBrowser({
               }}
             >
               Batal
+            </DialogButton>
+          </div>
+        </Dialog>
+      )}
+
+      {/* Dialog: hapus multi */}
+      {confirm?.kind === "deleteBatch" && (
+        <Dialog open onClose={() => setConfirm(null)} title="Hapus Item Terpilih">
+          <p className="text-xs text-zinc-400">
+            Hapus <span className="font-semibold text-zinc-200">{confirm.keys.length}</span> item
+            berikut? Folder beserta seluruh isinya ikut terhapus. Tindakan ini tidak bisa dibatalkan.
+          </p>
+          <div className="max-h-40 overflow-y-auto rounded-lg bg-[#0f0f12] p-2">
+            {confirm.keys.map((k) => (
+              <p key={k} className="break-all text-[10px] text-zinc-500">
+                {k}
+              </p>
+            ))}
+          </div>
+          <div className="flex justify-end gap-1.5">
+            <DialogButton
+              className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+              onClick={() => setConfirm(null)}
+              disabled={busy === "__batch__"}
+            >
+              Batal
+            </DialogButton>
+            <DialogButton
+              className="bg-red-600 text-white hover:bg-red-500"
+              onClick={doDeleteBatch}
+              disabled={busy === "__batch__"}
+              busy={busy === "__batch__"}
+            >
+              Ya, Hapus Semua
+            </DialogButton>
+          </div>
+        </Dialog>
+      )}
+
+      {/* Dialog: pindahkan multi */}
+      {confirm?.kind === "moveBatch" && (
+        <Dialog open onClose={() => setConfirm(null)} title="Pindahkan Item Terpilih">
+          <p className="text-xs text-zinc-400">
+            Pindahkan <span className="font-semibold text-zinc-200">{confirm.keys.length}</span> item ke folder:
+          </p>
+          <Input
+            value={moveTarget}
+            onChange={(e) => setMoveTarget(e.target.value)}
+            placeholder="misal: images/2024"
+            autoFocus
+            onKeyDown={(e) => {
+              if (e.key === "Enter") doMoveBatch();
+            }}
+          />
+          <p className="text-[10px] text-zinc-600">
+            Path folder tujuan tanpa slash di awal/akhir. Nama file/folder tetap sama.
+          </p>
+          <div className="flex justify-end gap-1.5">
+            <DialogButton
+              className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+              onClick={() => setConfirm(null)}
+              disabled={busy === "__batch__"}
+            >
+              Batal
+            </DialogButton>
+            <DialogButton
+              className="bg-white text-black hover:bg-zinc-200"
+              onClick={doMoveBatch}
+              disabled={busy === "__batch__" || !moveTarget.trim()}
+              busy={busy === "__batch__"}
+            >
+              Pindahkan
             </DialogButton>
           </div>
         </Dialog>
