@@ -67,7 +67,7 @@ impl Default for Settings {
             endpoint: String::new(),
             region: "auto".into(),
             public_base_url: String::new(),
-            url_format: "{base}/{key}".into(),
+            url_format: "{base}/{urlkey}".into(),
             auto_convert: ConvertFormat::Off,
             auto_scale: 1.0,
         }
@@ -128,10 +128,12 @@ pub fn load() -> Result<Settings, String> {
                 }
             };
             s.public_base_url = get("public_base_url");
+            // Migrasi template lama {base}/{key} (key mentah, spasi merusak URL)
+            // ke {base}/{urlkey} (ter-encode). Template custom lain tidak disentuh.
             s.url_format = {
                 let f = get("url_format");
-                if f.is_empty() {
-                    "{base}/{key}".into()
+                if f.is_empty() || f == "{base}/{key}" {
+                    "{base}/{urlkey}".into()
                 } else {
                     f
                 }
