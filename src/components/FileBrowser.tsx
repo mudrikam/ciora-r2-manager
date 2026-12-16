@@ -85,6 +85,8 @@ export function FileBrowser({
   const [urlDialog, setUrlDialog] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [moveTarget, setMoveTarget] = useState("");
+  const [moveBrowse, setMoveBrowse] = useState("");
+  const [moveFolders, setMoveFolders] = useState<string[] | null>(null);
   const [urlUploading, setUrlUploading] = useState(false);
   const [conflictResolve, setConflictResolve] = useState<{
     names: string[];
@@ -473,6 +475,24 @@ export function FileBrowser({
       setBusy(null);
     }
   };
+
+  // Fetch folder list saat move dialog browse berubah
+  useEffect(() => {
+    if (confirm?.kind !== "moveBatch") return;
+    let live = true;
+    setMoveFolders(null);
+    api
+      .listDir(settings, moveBrowse)
+      .then((l) => {
+        if (live) setMoveFolders(l.folders);
+      })
+      .catch(() => {
+        if (live) setMoveFolders([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [confirm, moveBrowse, settings]);
 
   const doMoveBatch = async () => {
     if (!confirm || confirm.kind !== "moveBatch") return;
@@ -1067,23 +1087,78 @@ export function FileBrowser({
         </Dialog>
       )}
 
-      {/* Dialog: pindahkan multi */}
+      {/* Dialog: pindahkan multi (folder browser interaktif) */}
       {confirm?.kind === "moveBatch" && (
         <Dialog open onClose={() => setConfirm(null)} title="Pindahkan Item Terpilih">
           <p className="text-xs text-zinc-400">
             Pindahkan <span className="font-semibold text-zinc-200">{confirm.keys.length}</span> item ke folder:
           </p>
+          {/* Breadcrumb target */}
+          <div className="flex flex-wrap items-center gap-0.5 text-[11px] text-zinc-500">
+            <button
+              className="rounded px-1 py-0.5 hover:bg-[#27272a] hover:text-zinc-200"
+              onClick={() => {
+                setMoveBrowse("");
+                setMoveTarget("");
+              }}
+            >
+              bucket
+            </button>
+            {moveBrowse
+              .split("/")
+              .filter(Boolean)
+              .map((seg, idx, arr) => {
+                const p = arr.slice(0, idx + 1).join("/") + "/";
+                return (
+                  <span key={p} className="flex items-center gap-0.5">
+                    <span className="text-zinc-700">/</span>
+                    <button
+                      className="rounded px-1 py-0.5 hover:bg-[#27272a] hover:text-zinc-200"
+                      onClick={() => {
+                        setMoveBrowse(p);
+                        setMoveTarget(p);
+                      }}
+                    >
+                      {seg}
+                    </button>
+                  </span>
+                );
+              })}
+          </div>
+          {/* Daftar folder di lokasi browse */}
+          <div className="max-h-44 min-h-24 overflow-y-auto rounded-lg bg-[#0f0f12] p-1">
+            {moveFolders === null ? (
+              <div className="flex h-24 items-center justify-center">
+                <Spinner className="h-4 w-4" />
+              </div>
+            ) : moveFolders.length === 0 ? (
+              <p className="px-2 py-6 text-center text-[11px] text-zinc-600">
+                Tidak ada subfolder di sini.
+              </p>
+            ) : (
+              moveFolders.map((f) => (
+                <button
+                  key={f}
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-zinc-300 hover:bg-[#27272a]"
+                  onClick={() => {
+                    setMoveBrowse(f);
+                    setMoveTarget(f);
+                  }}
+                >
+                  <IconFor name="folder" />
+                  <span className="truncate">{baseName(f)}</span>
+                </button>
+              ))
+            )}
+          </div>
+          {/* Input path manual (opsional, untuk folder baru) */}
           <Input
             value={moveTarget}
             onChange={(e) => setMoveTarget(e.target.value)}
-            placeholder="misal: images/2024"
-            autoFocus
-            onKeyDown={(e) => {
-              if (e.key === "Enter") doMoveBatch();
-            }}
+            placeholder="atau ketik path baru, misal: images/2024"
           />
           <p className="text-[10px] text-zinc-600">
-            Path folder tujuan tanpa slash di awal/akhir. Nama file/folder tetap sama.
+            Klik folder untuk masuk, atau ketik path baru untuk membuat folder. Nama item tetap sama.
           </p>
           <div className="flex justify-end gap-1.5">
             <DialogButton
@@ -1099,7 +1174,7 @@ export function FileBrowser({
               disabled={busy === "__batch__" || !moveTarget.trim()}
               busy={busy === "__batch__"}
             >
-              Pindahkan
+              Pindahkan ke Sini
             </DialogButton>
           </div>
         </Dialog>
