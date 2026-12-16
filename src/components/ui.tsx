@@ -36,7 +36,7 @@ export function Input({
   return (
     <input
       className={cn(
-        "h-9 w-full rounded-lg border border-zinc-800 bg-[#18181b] px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none",
+        "h-9 w-full rounded-lg bg-[#18181b] px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:bg-[#202024] focus:outline-none",
         className
       )}
       {...props}

@@ -759,7 +759,7 @@ export function FileBrowser({
                   key={key}
                   className={cn(
                     "flex flex-col items-center gap-1.5 rounded-xl p-2 text-center hover:bg-[#202024]",
-                    selectedKeys.has(key) && "bg-blue-950/60 ring-1 ring-blue-600"
+                    selectedKeys.has(key) && "bg-blue-950"
                   )}
                   onClick={(e) => handleSelect(row, i, e)}
                   onDoubleClick={() => {
@@ -797,7 +797,7 @@ export function FileBrowser({
               className={cn(
                 "group flex h-9 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[#202024]",
                 selectedKeys.has(key)
-                  ? "bg-blue-950/60 ring-1 ring-blue-600"
+                  ? "bg-blue-950"
                   : selected?.key === key && "bg-[#202024]"
               )}
             >
@@ -856,7 +856,7 @@ export function FileBrowser({
 
       {/* Selection action bar (multi-select) */}
       {selectedKeys.size > 1 && !uploadProgress && (
-        <div className="pointer-events-auto absolute bottom-12 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-zinc-700 bg-[#18181b] px-3 py-2 shadow-2xl">
+        <div className="pointer-events-auto absolute bottom-12 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#18181b] px-3 py-2 shadow-2xl">
           <span className="px-1.5 text-xs font-medium text-blue-400">
             {selectedKeys.size} dipilih
           </span>
@@ -1315,7 +1315,7 @@ function RowActions({
         <MoreHorizontal className="h-3.5 w-3.5" />
       </button>
       {open && (
-        <div className="absolute right-0 top-8 z-50 flex w-44 flex-col gap-0.5 rounded-xl border border-zinc-800 bg-[#18181b] p-1 shadow-2xl">
+        <div className="absolute right-0 top-8 z-50 flex w-44 flex-col gap-0.5 rounded-xl bg-[#18181b] p-1 shadow-2xl">
           {hasImage && (
             <MenuItem icon={<Eye className="h-3.5 w-3.5" />} label="Preview" onClick={onPreview} />
           )}
@@ -1458,7 +1458,7 @@ function ImagePreview({
           <img
             src={`data:${ct};base64,${data.slice(data.indexOf(",") + 1)}`}
             alt={baseName(objKey)}
-            className="max-h-[75vh] w-auto max-w-full rounded-xl border border-zinc-800 object-contain"
+            className="max-h-[75vh] w-auto max-w-full rounded-xl object-contain"
           />
         ) : (
           <Spinner className="h-6 w-6" />

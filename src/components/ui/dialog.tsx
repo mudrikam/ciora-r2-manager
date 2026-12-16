@@ -37,7 +37,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative z-10 w-full max-w-sm rounded-2xl border border-zinc-800 bg-[#18181b] shadow-2xl"
+        className="relative z-10 w-full max-w-sm rounded-2xl bg-[#18181b] shadow-2xl"
       >
         <div className="flex items-center justify-between px-5 pt-4">
           <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>

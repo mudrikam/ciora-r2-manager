@@ -35,10 +35,10 @@ export function ToastHost() {
         <div
           key={t.id}
           className={cn(
-            "pointer-events-auto flex max-w-sm items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs shadow-2xl",
+            "pointer-events-auto flex max-w-sm items-start gap-2 rounded-xl px-3.5 py-2.5 text-xs shadow-2xl",
             t.kind === "success"
-              ? "border-zinc-800 bg-[#18181b] text-zinc-200"
-              : "border-red-900 bg-[#1c1215] text-red-300"
+              ? "bg-[#18181b] text-zinc-200"
+              : "bg-[#1c1215] text-red-300"
           )}
         >
           {t.kind === "success" ? (

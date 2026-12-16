@@ -232,7 +232,7 @@ export function SettingsView({
         )}
       </div>
 
-      <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-[#18181b] p-5">
+      <div className="flex flex-col gap-3 rounded-xl bg-[#18181b] p-5">
         <div className="grid gap-1.5">
           <Label>Account ID (opsional, auto-endpoint)</Label>
           <PasteInput value={s.accountId} onChange={set("accountId")} placeholder="cdce..." />
@@ -301,7 +301,7 @@ export function SettingsView({
           )}
         </div>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-[#18181b] p-5">
+        <div className="flex flex-col gap-3 rounded-xl bg-[#18181b] p-5">
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-400">
             <ImageIcon className="h-3.5 w-3.5" />
             Auto Convert (saat upload)

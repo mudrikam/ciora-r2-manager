@@ -94,7 +94,7 @@ export function PropertiesPanel({
       )}
 
       {notFound && (
-        <div className="flex flex-col gap-1 rounded-xl border border-zinc-800 bg-[#18181b] p-3">
+        <div className="flex flex-col gap-1 rounded-xl bg-[#18181b] p-3">
           <span className="text-xs text-zinc-400">Objek tidak dapat dimuat:</span>
           <span className="break-all text-[10px] text-zinc-500">{notFound}</span>
         </div>
@@ -275,7 +275,7 @@ function Thumb({
     <button
       type="button"
       style={{ height: THUMB_H }}
-      className="flex w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-800 bg-[#0f0f12] transition-opacity hover:opacity-90"
+      className="flex w-full shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#0f0f12] transition-opacity hover:opacity-90"
       onClick={onOpenPreview}
       aria-label="Buka preview"
       title="Klik untuk preview"
