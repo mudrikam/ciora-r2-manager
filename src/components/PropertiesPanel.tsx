@@ -4,6 +4,7 @@ import { toast } from "@/components/ui/toast";
 import { api, type ObjectHead, type PrefixStats } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 import { baseName, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize } from "@/lib/utils";
+import { thumbCache } from "@/lib/cache";
 import { Copy, ExternalLink, FileText, KeyRound, Link, Pencil, Trash2 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -272,9 +273,16 @@ function Thumb({
     setFailed(false);
     (async () => {
       try {
+        const hit = thumbCache.get(objKey);
+        if (hit) {
+          if (alive) setSrc(hit);
+          return;
+        }
         const b64 = await api.getObjectData(settings, objKey);
         if (!alive) return;
-        setSrc(`data:${contentTypeFor(objKey)};base64,${b64}`);
+        const data = `data:${contentTypeFor(objKey)};base64,${b64}`;
+        thumbCache.set(objKey, data);
+        setSrc(data);
       } catch {
         if (alive) setFailed(true);
       }

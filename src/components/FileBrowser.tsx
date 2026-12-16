@@ -6,6 +6,7 @@ import { IconFor } from "@/components/icons";
 import { api, type DirListing, type FileEntry } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 import { baseName, cn, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, setUiPref, uiPref } from "@/lib/utils";
+import { getCachedDir, setCachedDir, invalidateAll, thumbCache } from "@/lib/cache";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -104,7 +105,7 @@ export function FileBrowser({
       toast("success", `Terupload: ${key}`);
       setUrlDialog(false);
       setUrlInput("");
-      await refresh(prefixRef.current);
+      await refreshAfterMutation(prefixRef.current);
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -140,9 +141,17 @@ export function FileBrowser({
 
   const refresh = useCallback(
     async (p: string) => {
+      // Cache 60s: navigasi ulang ke folder yang sama tidak hit R2 lagi.
+      const cached = getCachedDir(p);
+      if (cached) {
+        setListing(cached);
+        return;
+      }
       setLoading(true);
       try {
-        setListing(await api.listDir(settings, p));
+        const data = await api.listDir(settings, p);
+        setCachedDir(p, data);
+        setListing(data);
       } catch (e) {
         toast("error", String(e));
       } finally {
@@ -150,6 +159,15 @@ export function FileBrowser({
       }
     },
     [settings]
+  );
+
+  // Setelah mutasi bucket: buang cache lalu ambil data segar.
+  const refreshAfterMutation = useCallback(
+    async (p: string) => {
+      invalidateAll();
+      await refresh(p);
+    },
+    [refresh]
   );
 
   useEffect(() => {
@@ -328,7 +346,7 @@ export function FileBrowser({
       setUploadProgress({ done: 0, total: items.length, phase: "preparing", key: "" });
       await api.uploadFiles(settings, items);
       toast("success", `${items.length} file terupload.`);
-      await refresh(prefixRef.current);
+      await refreshAfterMutation(prefixRef.current);
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -411,7 +429,7 @@ export function FileBrowser({
           ok++;
         }
         toast("success", `${ok} file terupload.`);
-        await refresh(prefixRef.current);
+        await refreshAfterMutation(prefixRef.current);
       } catch (err) {
         toast("error", String(err));
       } finally {
@@ -438,7 +456,7 @@ export function FileBrowser({
       if (confirm) return;
       if (e.key === "F5") {
         e.preventDefault();
-        refresh(prefix);
+        refreshAfterMutation(prefix);
       } else if (e.key === "Backspace" && prefix) {
         e.preventDefault();
         setPrefix(parent());
@@ -507,7 +525,7 @@ export function FileBrowser({
       }
       if (selected?.key === row.key) setSelected(null);
       setConfirm(null);
-      await refresh(prefix);
+      await refreshAfterMutation(prefix);
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -527,7 +545,7 @@ export function FileBrowser({
       toast("success", `${keys.length} item dihapus.`);
       setConfirm(null);
       clearSelection();
-      await refresh(prefix);
+      await refreshAfterMutation(prefix);
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -562,7 +580,7 @@ export function FileBrowser({
       else toast("error", "Tidak ada item yang bisa dipindahkan (tujuan sama/di dalam folder itu sendiri).");
       setConfirm(null);
       clearSelection();
-      await refresh(prefix);
+      await refreshAfterMutation(prefix);
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -618,7 +636,7 @@ export function FileBrowser({
       if (n > 0) toast("success", `${n} item dipindahkan.`);
       else toast("error", "Tidak ada item yang pindah (tujuan sama/di dalam folder itu sendiri).");
       if (dstPrefix !== prefix) clearSelection();
-      await refresh(prefix);
+      await refreshAfterMutation(prefix);
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -673,7 +691,7 @@ export function FileBrowser({
       await api.createFolder(settings, prefix + name.trim() + "/");
       toast("success", "Folder dibuat.");
       setConfirm(null);
-      await refresh(prefix);
+      await refreshAfterMutation(prefix);
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -825,9 +843,17 @@ export function FileBrowser({
             placeholder="Cari ke dalam folder..."
             className="h-8 rounded-full pl-8 pr-7 text-xs"
           />
-          {searching && (
+          {searching ? (
             <Spinner className="absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2" />
-          )}
+          ) : search ? (
+            <button
+              className="absolute right-2 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded-full text-zinc-500 hover:bg-[#27272a] hover:text-zinc-200"
+              onClick={() => setSearch("")}
+              aria-label="Bersihkan pencarian"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          ) : null}
         </div>
         <Button variant="ghost" size="icon" onClick={() => refresh(prefix)} disabled={loading} aria-label="Refresh">
           <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
@@ -1676,6 +1702,11 @@ function GridThumb({ settings, objKey }: { settings: Settings; objKey: string })
     setFailed(false);
     (async () => {
       try {
+        const hit = thumbCache.get(objKey);
+        if (hit) {
+          if (alive) setSrc(hit);
+          return;
+        }
         const b64 = await api.getObjectData(settings, objKey);
         if (!alive) return;
         const l = objKey.toLowerCase();
@@ -1690,7 +1721,9 @@ function GridThumb({ settings, objKey }: { settings: Settings; objKey: string })
                 : l.endsWith(".bmp")
                   ? "image/bmp"
                   : "image/jpeg";
-        setSrc(`data:${ct};base64,${b64}`);
+        const data = `data:${ct};base64,${b64}`;
+        thumbCache.set(objKey, data);
+        setSrc(data);
       } catch {
         if (alive) setFailed(true);
       }
