@@ -103,23 +103,13 @@ pub fn save(s: &Settings) -> Result<(), String> {
     let path = config_file()?;
     fs::write(&path, serde_json::to_string_pretty(&data).unwrap())
         .map_err(|e| e.to_string())?;
-    let entry = keyring::Entry::new(APP_NAME, SECRET_USER).map_err(|e| e.to_string())?;
-    if s.secret_access_key.is_empty() {
-        let _ = entry.delete_credential();
-    } else {
+    if !s.secret_access_key.is_empty() {
+        let entry = keyring::Entry::new(APP_NAME, SECRET_USER).map_err(|e| e.to_string())?;
         entry
             .set_password(&s.secret_access_key)
             .map_err(|e| e.to_string())?;
     }
-    Ok(())
-}
-
-pub fn clear() -> Result<(), String> {
-    if let Ok(path) = config_file() {
-        let _ = fs::remove_file(path);
-    }
-    if let Ok(entry) = keyring::Entry::new(APP_NAME, SECRET_USER) {
-        let _ = entry.delete_credential();
-    }
+    // Secret kosong = preserve credential lama; tidak ada jalur penghapusan
+    // (fitur clear dihapus: settings selalu persist).
     Ok(())
 }

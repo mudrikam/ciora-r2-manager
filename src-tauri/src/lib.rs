@@ -14,11 +14,6 @@ async fn save_settings(s: Settings) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn clear_settings() -> Result<(), String> {
-    settings::clear().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 async fn test_connection(s: Settings) -> Result<(), String> {
     r2::test(&s).await.map_err(|e| e.to_string())
 }
@@ -90,6 +85,11 @@ async fn update_metadata(
 }
 
 #[tauri::command]
+async fn get_object_data(s: Settings, key: String) -> Result<String, String> {
+    r2::get_object_data(&s, &key).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn expand_paths(paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
     r2::expand_paths(&paths, &prefix)
 }
@@ -99,6 +99,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -112,7 +113,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_settings,
-            clear_settings,
             test_connection,
             list_dir,
             head_object,
@@ -124,7 +124,8 @@ pub fn run() {
             rename_object,
             rename_prefix,
             update_metadata,
-            expand_paths
+            expand_paths,
+            get_object_data
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

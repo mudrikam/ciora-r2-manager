@@ -4,7 +4,6 @@ import type { Settings } from "./types";
 export const api = {
   loadSettings: () => invoke<Settings>("load_settings"),
   saveSettings: (s: Settings) => invoke<void>("save_settings", { s }),
-  clearSettings: () => invoke<void>("clear_settings"),
   testConnection: (s: Settings) => invoke<void>("test_connection", { s }),
   listDir: (s: Settings, prefix: string) =>
     invoke<DirListing>("list_dir", { s, prefix }),
@@ -31,6 +30,8 @@ export const api = {
     cacheControl?: string
   ) =>
     invoke<void>("update_metadata", { s, key, contentType, cacheControl }),
+  getObjectData: (s: Settings, key: string) =>
+    invoke<string>("get_object_data", { s, key }),
   expandPaths: (paths: string[], prefix: string) =>
     invoke<UploadItem[]>("expand_paths", { paths, prefix }),
 };

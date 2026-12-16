@@ -399,6 +399,28 @@ pub async fn update_metadata(
     Ok(())
 }
 
+pub async fn get_object_data(s: &Settings, key: &str) -> Result<String, String> {
+    let c = client(s)?;
+    let res = c
+        .get_object()
+        .bucket(s.bucket.trim())
+        .key(key)
+        .send()
+        .await
+        .map_err(|e| friendly(&e))?;
+    let data = res
+        .body
+        .collect()
+        .await
+        .map_err(|e| e.to_string())?
+        .into_bytes();
+    if data.len() > 15_000_000 {
+        return Err("File terlalu besar untuk preview (maks 15 MB).".into());
+    }
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.encode(data))
+}
+
 pub fn expand_paths(paths: &[String], prefix: &str) -> Vec<UploadItem> {
     let mut items = Vec::new();
     let push_file = |p: &Path, items: &mut Vec<UploadItem>, key: String| {

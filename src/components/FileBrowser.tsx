@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
-import { Button, Input } from "@/components/ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Input, Spinner } from "@/components/ui";
+import { Dialog, DialogButton } from "@/components/ui/dialog";
+import { toast } from "@/components/ui/toast";
 import { IconFor } from "@/components/icons";
 import { api, type DirListing, type FileEntry } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { baseName, cn, fmtEpoch, humanSize } from "@/lib/utils";
+import { baseName, cn, fmtEpoch, humanSize, publicUrl } from "@/lib/utils";
 import {
   ArrowLeft,
   ArrowUpDown,
   ChevronRight,
-  Copy,
+  ExternalLink,
+  Eye,
   FolderPlus,
-  Loader2,
+  Link,
+  MoreHorizontal,
   Pencil,
   RefreshCw,
   Search,
@@ -24,18 +28,26 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 type Row =
   | { type: "folder"; key: string }
   | { type: "file"; key: string; entry: FileEntry };
-
 type SortKey = "name" | "size" | "date";
+type ConfirmState =
+  | { kind: "delete"; row: Row; count?: number }
+  | { kind: "rename"; row: Row; name: string }
+  | { kind: "newFolder" }
+  | null;
+
+const IMAGE_EXT = [".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".bmp"];
+function isImage(name: string) {
+  const l = name.toLowerCase();
+  return IMAGE_EXT.some((e) => l.endsWith(e));
+}
 
 export function FileBrowser({
   settings,
   onOpenSettings,
-  onError,
   onSelect,
 }: {
   settings: Settings;
   onOpenSettings: () => void;
-  onError: (msg: string) => void;
   onSelect: (t: { type: "file" | "folder"; key: string } | null) => void;
 }) {
   const [prefix, setPrefix] = useState("");
@@ -45,29 +57,48 @@ export function FileBrowser({
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortAsc, setSortAsc] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState>(null);
+  const [busy, setBusy] = useState<string | null>(null); // key row yang sedang diproses
+  const [dragOver, setDragOver] = useState(false);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Row | null>(null);
 
-  const refresh = async (p = prefix) => {
-    setLoading(true);
-    try {
-      setListing(await api.listDir(settings, p));
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const refresh = useCallback(
+    async (p: string) => {
+      setLoading(true);
+      try {
+        setListing(await api.listDir(settings, p));
+      } catch (e) {
+        toast("error", String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [settings]
+  );
 
   useEffect(() => {
     refresh(prefix);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefix]);
+  }, [prefix, refresh]);
 
   useEffect(() => {
-    const un = listen("upload-progress", () => refresh());
+    const un = listen<{ key: string; uploaded: number; total: number }>(
+      "upload-progress",
+      (e) => {
+        setUploadProgress((prev) => {
+          const done = (prev?.done ?? 0) + 1;
+          return { done, total: e.payload.total > 1 ? e.payload.total : prev?.total ?? 1 };
+        });
+      }
+    );
     return () => {
       un.then((f) => f());
     };
-  }, [settings]);
+  }, []);
 
   const rows = useMemo<Row[]>(() => {
     if (!listing) return [];
@@ -108,73 +139,216 @@ export function FileBrowser({
     return list;
   }, [prefix]);
 
+  const parent = () =>
+    prefix.slice(0, prefix.slice(0, -1).lastIndexOf("/") + 1);
+
+  const doUpload = async (paths: string[]) => {
+    if (paths.length === 0) return;
+    if (uploadingRef.current) {
+      toast("error", "Upload sedang berjalan. Tunggu selesai.");
+      return;
+    }
+    uploadingRef.current = true;
+    setUploading(true);
+    setUploadProgress({ done: 0, total: paths.length });
+    try {
+      const items = await api.expandPaths(paths, prefixRef.current);
+      setUploadProgress({ done: 0, total: items.length });
+      await api.uploadFiles(settings, items);
+      toast("success", `${items.length} file terupload.`);
+      await refresh(prefixRef.current);
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      uploadingRef.current = false;
+      setUploading(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const doUploadRef = useRef(doUpload);
+  useEffect(() => {
+    doUploadRef.current = doUpload;
+  });
+
   const pickAndUpload = async () => {
     const sel = await open({ multiple: true });
-    if (!sel || sel.length === 0) return;
-    setUploading(true);
+    if (!sel) return;
+    await doUpload(sel);
+  };
+
+  // Drag & drop dari OS Explorer: Tauri v2 window drag-drop event (dapat path asli)
+  const prefixRef = useRef(prefix);
+  const uploadingRef = useRef(false);
+  useEffect(() => {
+    prefixRef.current = prefix;
+  }, [prefix]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    const t = async () => {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      if (disposed) return;
+      const win = getCurrentWindow();
+      unlisten = await win.onDragDropEvent((event) => {
+        if (event.payload.type === "over") {
+          setDragOver(true);
+        } else if (event.payload.type === "drop") {
+          setDragOver(false);
+          const paths = event.payload.paths;
+          if (paths && paths.length > 0) doUploadRef.current(paths);
+        } else {
+          setDragOver(false);
+        }
+      });
+    };
+    t();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      if (confirm) return;
+      if (e.key === "F5") {
+        e.preventDefault();
+        refresh(prefix);
+      } else if (e.key === "Backspace" && prefix) {
+        e.preventDefault();
+        setPrefix(parent());
+      } else if (e.key === "Enter" && selected) {
+        if (selected.type === "folder") setPrefix(selected.key);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [prefix, refresh, confirm, selected]);
+
+  // Aksi rename/delete dari Properties panel
+  useEffect(() => {
+    const onAction = (e: Event) => {
+      const detail = (e as CustomEvent).detail as {
+        kind: "rename" | "delete";
+        target: { type: "file" | "folder"; key: string };
+      };
+      const row: Row =
+        detail.target.type === "folder"
+          ? { type: "folder", key: detail.target.key }
+          : { type: "file", key: detail.target.key, entry: { key: detail.target.key, size: 0 } };
+      if (detail.kind === "rename") {
+        setSelected(row);
+        setConfirm({ kind: "rename", row, name: baseName(row.key) });
+      } else {
+        askDelete(row);
+      }
+    };
+    // Preview dari thumbnail Properties panel
+    const onOpenPreview = (e: Event) => {
+      setPreviewKey((e as CustomEvent).detail as string);
+    };
+    window.addEventListener("r2-panel-action", onAction);
+    window.addEventListener("r2-open-preview", onOpenPreview);
+    return () => {
+      window.removeEventListener("r2-panel-action", onAction);
+      window.removeEventListener("r2-open-preview", onOpenPreview);
+    };
+  });
+
+  const doDelete = async () => {
+    if (!confirm || confirm.kind !== "delete") return;
+    const row = confirm.row;
+    setBusy(row.key);
     try {
-      const items = await api.expandPaths(sel, prefix);
-      await api.uploadFiles(settings, items);
-      await refresh();
+      if (row.type === "folder") {
+        const n = await api.deletePrefix(settings, row.key);
+        toast("success", `Folder dihapus (${n} objek).`);
+      } else {
+        await api.deleteKeys(settings, [row.key]);
+        toast("success", "File dihapus.");
+      }
+      if (selected?.key === row.key) setSelected(null);
+      setConfirm(null);
+      await refresh(prefix);
     } catch (e) {
-      onError(String(e));
+      toast("error", String(e));
     } finally {
-      setUploading(false);
+      setBusy(null);
     }
   };
 
-  const newFolder = async () => {
-    const name = window.prompt("Nama folder baru:");
-    if (!name) return;
+  const askDelete = async (row: Row) => {
+    setSelected(row);
+    if (row.type === "folder") {
+      // hitung jumlah objek dulu untuk konfirmasi informatif
+      try {
+        const st = await api.prefixStats(settings, row.key);
+        setConfirm({ kind: "delete", row, count: st.count });
+      } catch {
+        setConfirm({ kind: "delete", row });
+      }
+    } else {
+      setConfirm({ kind: "delete", row, count: 1 });
+    }
+  };
+
+  const doRename = async () => {
+    if (!confirm || confirm.kind !== "rename") return;
+    const { row, name } = confirm;
+    if (!name.trim()) return;
+    const row2 = row as Row;
+    const oldName = baseName(row2.key);
+    const parentPrefix = row2.key.slice(0, row2.key.length - oldName.length);
+    setBusy(row2.key);
+    try {
+      if (row2.type === "folder") {
+        await api.renamePrefix(settings, row2.key, parentPrefix + name.trim() + "/");
+        toast("success", "Folder direname.");
+      } else {
+        await api.renameObject(settings, row2.key, parentPrefix + name.trim());
+        toast("success", "File direname.");
+      }
+      setConfirm(null);
+      await refresh(prefix);
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const doNewFolder = async (name: string) => {
+    if (!name.trim()) return;
+    setBusy("new-folder");
     try {
       await api.createFolder(settings, prefix + name.trim() + "/");
-      await refresh();
+      toast("success", "Folder dibuat.");
+      setConfirm(null);
+      await refresh(prefix);
     } catch (e) {
-      onError(String(e));
-    }
-  };
-
-  const del = async (row: Row) => {
-    const isFolder = row.type === "folder";
-    const label = baseName(row.key);
-    if (!window.confirm(`Hapus ${isFolder ? "folder" : "file"} "${label}"${isFolder ? " beserta seluruh isinya" : ""}?`))
-      return;
-    try {
-      if (isFolder) await api.deletePrefix(settings, row.key);
-      else await api.deleteKeys(settings, [row.entry.key]);
-      await refresh();
-    } catch (e) {
-      onError(String(e));
-    }
-  };
-
-  const rename = async (row: Row) => {
-    const isFolder = row.type === "folder";
-    const oldName = baseName(row.key);
-    const name = window.prompt("Nama baru:", oldName);
-    if (!name || name === oldName) return;
-    const parent = row.key.slice(0, row.key.length - oldName.length);
-    try {
-      if (isFolder) await api.renamePrefix(settings, row.key, parent + name.trim() + "/");
-      else await api.renameObject(settings, row.key, parent + name.trim());
-      await refresh();
-    } catch (e) {
-      onError(String(e));
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
     }
   };
 
   const copyUrl = (key: string) => {
-    const url = settings.publicBaseUrl
-      ? settings.publicBaseUrl.replace(/\/+$/, "") + "/" + key.split("/").map(encodeURIComponent).join("/")
-      : key;
-    navigator.clipboard.writeText(url).catch(() => {});
+    const url = publicUrl(settings.publicBaseUrl, key);
+    const text = url || key;
+    navigator.clipboard.writeText(text).then(
+      () => toast("success", url ? "URL disalin." : "Key disalin (Public Base URL belum diisi)."),
+      () => toast("error", "Gagal menyalin.")
+    );
   };
 
   const openBrowser = (key: string) => {
-    const url = settings.publicBaseUrl
-      ? settings.publicBaseUrl.replace(/\/+$/, "") + "/" + key.split("/").map(encodeURIComponent).join("/")
-      : null;
-    if (url) openUrl(url).catch(() => {});
+    const url = publicUrl(settings.publicBaseUrl, key);
+    if (url) openUrl(url).catch(() => toast("error", "Gagal membuka browser."));
+    else toast("error", "Public Base URL belum diatur di Settings.");
   };
 
   const toggleSort = (k: SortKey) => {
@@ -193,7 +367,7 @@ export function FileBrowser({
           variant="ghost"
           size="icon"
           disabled={!prefix || loading}
-          onClick={() => setPrefix(prefix.slice(0, prefix.slice(0, -1).lastIndexOf("/") + 1))}
+          onClick={() => setPrefix(parent())}
           aria-label="Kembali"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -220,22 +394,40 @@ export function FileBrowser({
             className="h-8 rounded-full pl-8 text-xs"
           />
         </div>
-        <Button variant="ghost" size="icon" onClick={() => refresh()} disabled={loading} aria-label="Refresh">
+        <Button variant="ghost" size="icon" onClick={() => refresh(prefix)} disabled={loading} aria-label="Refresh">
           <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
         </Button>
-        <Button size="sm" onClick={pickAndUpload} disabled={uploading}>
-          {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+        <Button onClick={pickAndUpload} disabled={uploading}>
+          {uploading ? <Spinner /> : <Upload className="h-4 w-4" />}
           Upload
         </Button>
-        <Button size="sm" variant="ghost" onClick={newFolder}>
-          <FolderPlus className="h-3.5 w-3.5" />
+        <Button variant="ghost" onClick={() => setConfirm({ kind: "newFolder" })}>
+          <FolderPlus className="h-4 w-4" />
           Folder
         </Button>
-        <Button variant="ghost" size="sm" onClick={onOpenSettings} aria-label="Pengaturan">
-          <Pencil className="h-3.5 w-3.5" />
+        <Button variant="ghost" onClick={onOpenSettings} aria-label="Pengaturan">
+          <Pencil className="h-4 w-4" />
           Settings
         </Button>
       </div>
+
+      {/* Upload progress bar */}
+      {uploadProgress && (
+        <div className="flex items-center gap-3 px-4 pb-2 text-xs text-zinc-400">
+          <Spinner className="h-3 w-3" />
+          <span className="shrink-0">
+            Mengupload {uploadProgress.done}/{uploadProgress.total}
+          </span>
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#27272a]">
+            <div
+              className="h-full bg-white transition-all"
+              style={{
+                width: `${Math.round((uploadProgress.done / Math.max(uploadProgress.total, 1)) * 100)}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Table header */}
       <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800 px-4 pb-2 text-[11px] font-medium text-zinc-500">
@@ -252,7 +444,12 @@ export function FileBrowser({
       </div>
 
       {/* Rows */}
-      <div className="flex-1 overflow-y-auto px-2 py-1">
+      <div
+        className={cn(
+          "flex-1 overflow-y-auto px-2 py-1",
+          dragOver && "bg-[#0f0f12] outline-2 outline-dashed outline-zinc-700"
+        )}
+      >
         {rows.length === 0 && !loading && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-zinc-500">
             <Upload className="h-8 w-8 text-zinc-600" />
@@ -265,15 +462,19 @@ export function FileBrowser({
           const isFolder = row.type === "folder";
           const key = row.key;
           const name = baseName(key);
+          const isBusy = busy === key;
           return (
             <div
               key={key}
-              className="group flex h-9 items-center gap-2 rounded-lg px-2 text-sm text-zinc-300 hover:bg-[#202024]"
+              className={cn(
+                "group flex h-9 items-center gap-2 rounded-lg px-2 text-sm hover:bg-[#202024]",
+                selected?.key === key && "bg-[#202024]"
+              )}
             >
               <button
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                onDoubleClick={() => isFolder && setPrefix(key)}
                 onClick={() => {
+                  setSelected(row);
                   onSelect(
                     isFolder
                       ? { type: "folder", key }
@@ -281,9 +482,20 @@ export function FileBrowser({
                   );
                   if (isFolder) setPrefix(key);
                 }}
+                onDoubleClick={() => {
+                  if (isFolder) {
+                    setPrefix(key);
+                  } else if (isImage(name)) {
+                    setPreviewKey(key);
+                  }
+                }}
               >
-                <IconFor name={name} folder={isFolder} />
-                <span className="truncate">{name}</span>
+                {isBusy ? (
+                  <Spinner className="h-4 w-4 shrink-0" />
+                ) : (
+                  <IconFor name={name} folder={isFolder} />
+                )}
+                <span className="truncate text-zinc-300">{name}</span>
               </button>
               <span className="w-24 text-right text-xs text-zinc-500">
                 {isFolder ? "-" : humanSize(row.entry.size)}
@@ -291,43 +503,327 @@ export function FileBrowser({
               <span className="w-36 text-xs text-zinc-500">
                 {isFolder ? "-" : fmtEpoch(row.entry.lastModified)}
               </span>
-              <div className="flex w-[92px] items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+              <div className="flex w-[76px] items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                 {!isFolder && (
                   <button
                     className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 hover:bg-[#27272a] hover:text-zinc-100"
                     onClick={() => copyUrl(key)}
-                    aria-label="Copy URL"
+                    aria-label="Copy Public URL"
+                    title="Copy Public URL"
                   >
-                    <Copy className="h-3.5 w-3.5" />
+                    <Link className="h-3.5 w-3.5" />
                   </button>
                 )}
-                {!isFolder && settings.publicBaseUrl && (
-                  <button
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 hover:bg-[#27272a] hover:text-zinc-100"
-                    onClick={() => openBrowser(key)}
-                    aria-label="Buka di browser"
-                  >
-                    <Search className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                <button
-                  className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 hover:bg-[#27272a] hover:text-zinc-100"
-                  onClick={() => rename(row)}
-                  aria-label="Rename"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 hover:bg-red-600 hover:text-white"
-                  onClick={() => del(row)}
-                  aria-label="Hapus"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <RowActions
+                  row={row}
+                  hasImage={!isFolder && isImage(name)}
+                  onPreview={() => setPreviewKey(key)}
+                  onOpen={() => openBrowser(key)}
+                  onRename={() => {
+                    setSelected(row);
+                    setConfirm({ kind: "rename", row, name });
+                  }}
+                  onDelete={() => askDelete(row)}
+                />
               </div>
             </div>
           );
         })}
+      </div>
+
+      {/* Dialog: hapus */}
+      {confirm?.kind === "delete" && (
+        <Dialog
+          open
+          onClose={() => setConfirm(null)}
+          title={confirm.row.type === "folder" ? "Hapus Folder" : "Hapus File"}
+          footer={
+            <>
+              <DialogButton
+                className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+                onClick={() => setConfirm(null)}
+                disabled={!!busy}
+              >
+                Batal
+              </DialogButton>
+              <DialogButton
+                className="bg-red-600 text-white hover:bg-red-500"
+                onClick={doDelete}
+                disabled={!!busy}
+                busy={!!busy}
+              >
+                Ya, Hapus
+              </DialogButton>
+            </>
+          }
+        >
+          <p className="text-xs text-zinc-400">
+            {confirm.row.type === "folder" ? (
+              <>
+                Hapus folder <b className="text-zinc-200">{baseName(confirm.row.key)}</b>
+                {typeof confirm.count === "number" && (
+                  <> beserta {confirm.count} objek di dalamnya</>
+                )}
+                ?
+              </>
+            ) : (
+              <>
+                Hapus file <b className="text-zinc-200">{baseName(confirm.row.key)}</b> (
+                {humanSize((confirm.row as { entry: FileEntry }).entry.size)})?
+              </>
+            )}
+          </p>
+        </Dialog>
+      )}
+
+      {/* Dialog: rename */}
+      {confirm?.kind === "rename" && (
+        <Dialog
+          open
+          onClose={() => setConfirm(null)}
+          title={confirm.row.type === "folder" ? "Rename Folder" : "Rename File"}
+          footer={
+            <>
+              <DialogButton
+                className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+                onClick={() => setConfirm(null)}
+                disabled={!!busy}
+              >
+                Batal
+              </DialogButton>
+              <DialogButton
+                className="bg-white text-black hover:bg-zinc-200"
+                onClick={doRename}
+                disabled={!!busy || !confirm.name.trim()}
+                busy={!!busy}
+              >
+                Rename
+              </DialogButton>
+            </>
+          }
+        >
+          <Input
+            autoFocus
+            value={confirm.name}
+            onChange={(e) => setConfirm({ ...confirm, name: e.target.value })}
+            onKeyDown={(e) => e.key === "Enter" && doRename()}
+          />
+        </Dialog>
+      )}
+
+      {/* Dialog: folder baru */}
+      {confirm?.kind === "newFolder" && (
+        <NewFolderDialog
+          busy={busy === "new-folder"}
+          onCancel={() => setConfirm(null)}
+          onCreate={doNewFolder}
+        />
+      )}
+
+      {/* Preview image */}
+      {previewKey && (
+        <ImagePreview
+          settings={settings}
+          objKey={previewKey}
+          onClose={() => setPreviewKey(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function NewFolderDialog({
+  busy,
+  onCancel,
+  onCreate,
+}: {
+  busy: boolean;
+  onCancel: () => void;
+  onCreate: (name: string) => void;
+}) {
+  const [name, setName] = useState("");
+  return (
+    <Dialog
+      open
+      onClose={onCancel}
+      title="Folder Baru"
+      footer={
+        <>
+          <DialogButton
+            className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            Batal
+          </DialogButton>
+          <DialogButton
+            className="bg-white text-black hover:bg-zinc-200"
+            onClick={() => onCreate(name)}
+            disabled={busy || !name.trim()}
+            busy={busy}
+          >
+            Buat
+          </DialogButton>
+        </>
+      }
+    >
+      <Input
+        autoFocus
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="nama-folder"
+        onKeyDown={(e) => e.key === "Enter" && name.trim() && onCreate(name)}
+      />
+    </Dialog>
+  );
+}
+
+function RowActions({
+  row,
+  hasImage,
+  onPreview,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  row: Row;
+  hasImage: boolean;
+  onPreview: () => void;
+  onOpen: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [open]);
+
+  const isFolder = row.type === "folder";
+
+  return (
+    <div className="relative">
+      <button
+        className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 hover:bg-[#27272a] hover:text-zinc-100"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(!open);
+        }}
+        aria-label="Menu aksi"
+        title="Menu aksi"
+      >
+        <MoreHorizontal className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-8 z-50 flex w-44 flex-col gap-0.5 rounded-xl border border-zinc-800 bg-[#18181b] p-1 shadow-2xl">
+          {hasImage && (
+            <MenuItem icon={<Eye className="h-3.5 w-3.5" />} label="Preview" onClick={onPreview} />
+          )}
+          {!isFolder && (
+            <MenuItem icon={<ExternalLink className="h-3.5 w-3.5" />} label="Buka di Browser" onClick={onOpen} />
+          )}
+          <MenuItem icon={<Pencil className="h-3.5 w-3.5" />} label="Rename" onClick={onRename} />
+          <MenuItem
+            icon={<Trash2 className="h-3.5 w-3.5" />}
+            label="Hapus"
+            danger
+            onClick={onDelete}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MenuItem({
+  icon,
+  label,
+  danger,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  danger?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className={cn(
+        "flex h-8 items-center gap-2 rounded-lg px-2.5 text-xs font-medium",
+        danger
+          ? "text-zinc-400 hover:bg-red-600 hover:text-white"
+          : "text-zinc-300 hover:bg-[#27272a] hover:text-zinc-100"
+      )}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+function ImagePreview({
+  settings,
+  objKey,
+  onClose,
+}: {
+  settings: Settings;
+  objKey: string;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const b64 = await api.getObjectData(settings, objKey);
+        setData(`data:application/octet-stream;base64,${b64}`);
+      } catch (e) {
+        setErr(String(e));
+      }
+    })();
+  }, [settings, objKey]);
+
+  const ct = (() => {
+    const l = objKey.toLowerCase();
+    if (l.endsWith(".png")) return "image/png";
+    if (l.endsWith(".webp")) return "image/webp";
+    if (l.endsWith(".avif")) return "image/avif";
+    if (l.endsWith(".gif")) return "image/gif";
+    if (l.endsWith(".bmp")) return "image/bmp";
+    return "image/jpeg";
+  })();
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-8">
+      <div className="absolute inset-0 bg-black/70" onClick={onClose} aria-hidden="true" />
+      <div className="relative z-10 flex max-h-full max-w-3xl flex-col items-center gap-3">
+        {err ? (
+          <p className="text-xs text-red-400">{err}</p>
+        ) : data ? (
+          <img
+            src={`data:${ct};base64,${data.slice(data.indexOf(",") + 1)}`}
+            alt={baseName(objKey)}
+            className="max-h-[75vh] w-auto max-w-full rounded-xl border border-zinc-800 object-contain"
+          />
+        ) : (
+          <Spinner className="h-6 w-6" />
+        )}
+        <div className="flex items-center gap-2">
+          <span className="max-w-xs truncate text-xs text-zinc-400">
+            {baseName(objKey)}
+          </span>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Tutup
+          </Button>
+        </div>
       </div>
     </div>
   );

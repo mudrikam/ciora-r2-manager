@@ -1,23 +1,42 @@
 import { useEffect, useState } from "react";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, Spinner } from "@/components/ui";
+import { toast } from "@/components/ui/toast";
 import { api, type ObjectHead, type PrefixStats } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { fmtEpoch, humanSize } from "@/lib/utils";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { baseName, fmtEpoch, humanSize, publicUrl } from "@/lib/utils";
+import { Copy, ExternalLink, KeyRound, Pencil, Trash2 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 type Target =
   | { type: "file"; key: string }
   | { type: "folder"; key: string };
 
+const IMAGE_EXT = [".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".bmp"];
+function isImage(key: string) {
+  const l = key.toLowerCase();
+  return IMAGE_EXT.some((e) => l.endsWith(e));
+}
+
+function contentTypeFor(key: string): string {
+  const l = key.toLowerCase();
+  if (l.endsWith(".png")) return "image/png";
+  if (l.endsWith(".webp")) return "image/webp";
+  if (l.endsWith(".avif")) return "image/avif";
+  if (l.endsWith(".gif")) return "image/gif";
+  if (l.endsWith(".bmp")) return "image/bmp";
+  return "image/jpeg";
+}
+
 export function PropertiesPanel({
   settings,
   target,
-  onError,
+  onRename,
+  onDelete,
 }: {
   settings: Settings;
   target: Target | null;
-  onError: (msg: string) => void;
+  onRename: (t: Target) => void;
+  onDelete: (t: Target) => void;
 }) {
   const [head, setHead] = useState<ObjectHead | null>(null);
   const [stats, setStats] = useState<PrefixStats | null>(null);
@@ -33,13 +52,12 @@ export function PropertiesPanel({
         if (target.type === "file") setHead(await api.headObject(settings, target.key));
         else setStats(await api.prefixStats(settings, target.key));
       } catch (e) {
-        onError(String(e));
+        toast("error", String(e));
       } finally {
         setLoading(false);
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target?.key, target?.type]);
+  }, [settings, target]);
 
   if (!target) {
     return (
@@ -49,37 +67,96 @@ export function PropertiesPanel({
     );
   }
 
-  const url = settings.publicBaseUrl
-    ? settings.publicBaseUrl.replace(/\/+$/, "") +
-      "/" +
-      target.key.split("/").map(encodeURIComponent).join("/")
-    : null;
+  const url = publicUrl(settings.publicBaseUrl, target.key);
+
+  const copy = (text: string, label: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => toast("success", `${label} disalin.`),
+      () => toast("error", "Gagal menyalin.")
+    );
+  };
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-4 text-sm">
       {loading && (
         <div className="flex items-center gap-2 text-xs text-zinc-500">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Memuat...
+          <Spinner className="h-3.5 w-3.5" /> Memuat...
         </div>
       )}
 
       {target.type === "file" && head && (
         <>
           <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">File</h3>
-          <Field label="Nama" value={target.key.split("/").pop() ?? ""} />
+          {isImage(target.key) && (
+            <Thumb settings={settings} objKey={target.key} onOpenPreview={() => {
+              window.dispatchEvent(
+                new CustomEvent("r2-open-preview", { detail: target.key })
+              );
+            }} />
+          )}
+          <Field label="Nama" value={baseName(target.key)} />
           <Field label="Key" value={target.key} mono />
           <Field label="Ukuran" value={humanSize(head.size)} />
           <Field label="Terakhir diubah" value={fmtEpoch(head.lastModified)} />
           <Field label="Content-Type" value={head.contentType ?? "-"} mono />
           <Field label="Cache-Control" value={head.cacheControl ?? "-"} mono />
           <Field label="ETag" value={head.etag ?? "-"} mono />
-          {url && (
-            <Button variant="ghost" size="sm" onClick={() => openUrl(url).catch(() => {})}>
-              <ExternalLink className="h-3.5 w-3.5" />
-              Buka Public URL
+
+          <div className="mt-1 flex flex-col gap-1.5">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start"
+              onClick={() => copy(url || target.key, url ? "URL" : "Key")}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy {url ? "Public URL" : "Key"}
             </Button>
-          )}
-          <MetadataEditor settings={settings} target={target} head={head} onError={onError} />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start"
+              onClick={() => copy(target.key, "Key")}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Copy Key
+            </Button>
+            {url && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="justify-start"
+                onClick={() => openUrl(url).catch(() => toast("error", "Gagal membuka browser."))}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Buka di Browser
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start"
+              onClick={() => onRename(target)}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Rename
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start text-zinc-400 hover:bg-red-600 hover:text-white"
+              onClick={() => onDelete(target)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Hapus
+            </Button>
+          </div>
+
+          <MetadataEditor
+            settings={settings}
+            target={target as { type: "file"; key: string }}
+            head={head}
+          />
         </>
       )}
 
@@ -89,9 +166,97 @@ export function PropertiesPanel({
           <Field label="Prefix" value={target.key} mono />
           <Field label="Jumlah objek" value={String(stats.count)} />
           <Field label="Total ukuran" value={humanSize(stats.totalSize)} />
+          <div className="mt-1 flex flex-col gap-1.5">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start"
+              onClick={() => copy(target.key, "Prefix")}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy Prefix
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start"
+              onClick={() => onRename(target)}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Rename
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start text-zinc-400 hover:bg-red-600 hover:text-white"
+              onClick={() => onDelete(target)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Hapus
+            </Button>
+          </div>
         </>
       )}
     </div>
+  );
+}
+
+function Thumb({
+  settings,
+  objKey,
+  onOpenPreview,
+}: {
+  settings: Settings;
+  objKey: string;
+  onOpenPreview?: () => void;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setSrc(null);
+    setFailed(false);
+    (async () => {
+      try {
+        const b64 = await api.getObjectData(settings, objKey);
+        if (!alive) return;
+        setSrc(`data:${contentTypeFor(objKey)};base64,${b64}`);
+      } catch {
+        if (alive) setFailed(true);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [settings, objKey]);
+
+  if (failed) return null;
+
+  // Tinggi via inline style (bukan class Tailwind): deterministic,
+  // tidak tergantung JIT class generation.
+  const THUMB_H = 200;
+  return (
+    <button
+      type="button"
+      style={{ height: THUMB_H }}
+      className="flex w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-800 bg-[#0f0f12] transition-opacity hover:opacity-90"
+      onClick={onOpenPreview}
+      aria-label="Buka preview"
+      title="Klik untuk preview"
+    >
+      {src ? (
+        <img
+          src={src}
+          alt={baseName(objKey)}
+          style={{ maxHeight: THUMB_H - 2, maxWidth: "100%" }}
+          className="object-contain"
+          draggable={false}
+        />
+      ) : (
+        <Spinner className="h-5 w-5" />
+      )}
+    </button>
   );
 }
 
@@ -110,17 +275,14 @@ function MetadataEditor({
   settings,
   target,
   head,
-  onError,
 }: {
   settings: Settings;
   target: { type: "file"; key: string };
   head: ObjectHead;
-  onError: (msg: string) => void;
 }) {
   const [ct, setCt] = useState(head.contentType ?? "");
   const [cc, setCc] = useState(head.cacheControl ?? "");
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     setCt(head.contentType ?? "");
@@ -129,13 +291,11 @@ function MetadataEditor({
 
   const save = async () => {
     setSaving(true);
-    setSaved(false);
     try {
       await api.updateMetadata(settings, target.key, ct, cc);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      toast("success", "Metadata tersimpan.");
     } catch (e) {
-      onError(String(e));
+      toast("error", String(e));
     } finally {
       setSaving(false);
     }
@@ -146,12 +306,10 @@ function MetadataEditor({
       <span className="text-xs font-medium text-zinc-400">Edit Metadata</span>
       <Input value={ct} onChange={(e) => setCt(e.target.value)} placeholder="Content-Type" className="h-7 text-xs" />
       <Input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cache-Control" className="h-7 text-xs" />
-      <div className="flex items-center gap-2">
-        <Button size="sm" onClick={save} disabled={saving} className="flex-1">
-          {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-          {saved ? "Tersimpan" : "Simpan"}
-        </Button>
-      </div>
+      <Button size="md" onClick={save} disabled={saving} className="w-full">
+        {saving ? <Spinner className="h-3.5 w-3.5" /> : null}
+        {saving ? "Menyimpan..." : "Simpan"}
+      </Button>
     </div>
   );
 }
