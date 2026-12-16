@@ -495,22 +495,19 @@ export function FileBrowser({
     return () => window.removeEventListener("keydown", onKey);
   }, [prefix, refresh, confirm, selected, selectedKeys, rows, settings]);
 
-  // Aksi rename/delete dari Properties panel
+  // Refresh dari aksi panel properties (rename/hapus self-contained) +
+  // ikuti lokasi jika folder yang dibuka ikut berubah nama.
   useEffect(() => {
-    const onAction = (e: Event) => {
-      const detail = (e as CustomEvent).detail as {
-        kind: "rename" | "delete";
-        target: { type: "file" | "folder"; key: string };
+    const onPanelRefresh = (e: Event) => {
+      const { oldKey, newKey } = (e as CustomEvent).detail as {
+        oldKey: string;
+        newKey: string | null;
       };
-      const row: Row =
-        detail.target.type === "folder"
-          ? { type: "folder", key: detail.target.key }
-          : { type: "file", key: detail.target.key, entry: { key: detail.target.key, size: 0 } };
-      if (detail.kind === "rename") {
-        setSelected(row);
-        setConfirm({ kind: "rename", row, name: baseName(row.key) });
+      invalidateAll();
+      if (newKey && prefixRef.current.startsWith(oldKey)) {
+        setPrefix(newKey + prefixRef.current.slice(oldKey.length));
       } else {
-        askDelete(row);
+        void refreshAfterMutation(prefixRef.current);
       }
     };
     // Preview dari thumbnail Properties panel + buka lokasi dari History
@@ -520,10 +517,11 @@ export function FileBrowser({
     const onOpenLocation = (e: Event) => {
       setPrefix((e as CustomEvent).detail as string);
     };
+    window.addEventListener("r2-panel-refresh", onPanelRefresh);
     window.addEventListener("r2-open-location", onOpenLocation);
     window.addEventListener("r2-open-preview", onOpenPreview);
     return () => {
-      window.removeEventListener("r2-panel-action", onAction);
+      window.removeEventListener("r2-panel-refresh", onPanelRefresh);
       window.removeEventListener("r2-open-location", onOpenLocation);
       window.removeEventListener("r2-open-preview", onOpenPreview);
     };

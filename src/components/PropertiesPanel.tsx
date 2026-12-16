@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Input, Spinner } from "@/components/ui";
+import { Dialog, DialogButton } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { api, type FileEntry, type ObjectHead, type PrefixStats } from "@/lib/api";
 import { IconFor } from "@/components/icons";
@@ -32,18 +33,93 @@ function contentTypeFor(key: string): string {
 export function PropertiesPanel({
   settings,
   target,
-  onRename,
-  onDelete,
+  onSelect,
 }: {
   settings: Settings;
   target: Target | null;
-  onRename: (t: Target) => void;
-  onDelete: (t: Target) => void;
+  onSelect: (t: Target | null) => void;
 }) {
   const [head, setHead] = useState<ObjectHead | null>(null);
   const [stats, setStats] = useState<PrefixStats | null>(null);
   const [loading, setLoading] = useState(false);
   const [notFound, setNotFound] = useState<string | null>(null);
+  // Rename/hapus self-contained: tidak lewat event bus ke FileBrowser
+  const [confirm, setConfirm] = useState<{
+    kind: "rename" | "delete";
+    target: Target;
+    name: string;
+    count?: number;
+  } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const askRename = (t: Target) =>
+    setConfirm({ kind: "rename", target: t, name: baseName(t.key) });
+
+  const askDelete = async (t: Target) => {
+    if (t.type === "folder") {
+      try {
+        const st = await api.prefixStats(settings, t.key);
+        setConfirm({ kind: "delete", target: t, name: "", count: st.count });
+      } catch {
+        setConfirm({ kind: "delete", target: t, name: "" });
+      }
+    } else {
+      setConfirm({ kind: "delete", target: t, name: "" });
+    }
+  };
+
+  const doRename = async () => {
+    if (!confirm || confirm.kind !== "rename" || !confirm.name.trim()) return;
+    const t = confirm.target;
+    // Helper parentPrefix: aman untuk key folder (trailing slash)
+    const parent = parentPrefix(t.key);
+    const slash = t.key.endsWith("/") ? "/" : "";
+    const newKey = `${parent}${confirm.name.trim()}${slash}`;
+    setBusy(t.key);
+    try {
+      if (t.type === "folder") {
+        await api.renamePrefix(settings, t.key, newKey);
+        toast("success", "Folder direname.");
+      } else {
+        await api.renameObject(settings, t.key, newKey);
+        toast("success", "File direname.");
+      }
+      setConfirm(null);
+      window.dispatchEvent(
+        new CustomEvent("r2-panel-refresh", { detail: { oldKey: t.key, newKey } })
+      );
+      // Properties ikut menunjuk nama baru
+      onSelect(t.type === "folder" ? { type: "folder", key: newKey } : { type: "file", key: newKey });
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const doDelete = async () => {
+    if (!confirm || confirm.kind !== "delete") return;
+    const t = confirm.target;
+    setBusy(t.key);
+    try {
+      if (t.type === "folder") {
+        const n = await api.deletePrefix(settings, t.key);
+        toast("success", `Folder dihapus (${n} objek).`);
+      } else {
+        await api.deleteKeys(settings, [t.key]);
+        toast("success", "File dihapus.");
+      }
+      setConfirm(null);
+      window.dispatchEvent(
+        new CustomEvent("r2-panel-refresh", { detail: { oldKey: t.key, newKey: null } })
+      );
+      onSelect(null);
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   useEffect(() => {
     setNotFound(null);
@@ -161,7 +237,7 @@ export function PropertiesPanel({
             )}
             <button
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
-              onClick={() => onRename(target)}
+              onClick={() => askRename(target)}
               aria-label="Rename"
               title="Rename"
             >
@@ -169,7 +245,7 @@ export function PropertiesPanel({
             </button>
             <button
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-red-600 hover:text-white"
-              onClick={() => onDelete(target)}
+              onClick={() => askDelete(target)}
               aria-label="Hapus"
               title="Hapus"
             >
@@ -228,7 +304,7 @@ export function PropertiesPanel({
             </button>
             <button
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-100"
-              onClick={() => onRename(target)}
+              onClick={() => askRename(target)}
               aria-label="Rename"
               title="Rename"
             >
@@ -236,7 +312,7 @@ export function PropertiesPanel({
             </button>
             <button
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#27272a] text-zinc-400 hover:bg-red-600 hover:text-white"
-              onClick={() => onDelete(target)}
+              onClick={() => askDelete(target)}
               aria-label="Hapus"
               title="Hapus"
             >
@@ -247,6 +323,84 @@ export function PropertiesPanel({
           <Field label="Jumlah objek" value={String(stats.count)} />
           <Field label="Total ukuran" value={humanSize(stats.totalSize)} />
         </>
+      )}
+
+      {/* Dialog rename */}
+      {confirm?.kind === "rename" && (
+        <Dialog
+          open
+          onClose={() => setConfirm(null)}
+          title={confirm.target.type === "folder" ? "Rename Folder" : "Rename File"}
+          footer={
+            <>
+              <DialogButton
+                className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+                onClick={() => setConfirm(null)}
+                disabled={!!busy}
+              >
+                Batal
+              </DialogButton>
+              <DialogButton
+                className="bg-white text-black hover:bg-zinc-200"
+                onClick={doRename}
+                disabled={!!busy || !confirm.name.trim()}
+                busy={!!busy}
+              >
+                Rename
+              </DialogButton>
+            </>
+          }
+        >
+          <Input
+            autoFocus
+            value={confirm.name}
+            onChange={(e) => setConfirm({ ...confirm, name: e.target.value })}
+            onKeyDown={(e) => e.key === "Enter" && doRename()}
+          />
+        </Dialog>
+      )}
+
+      {/* Dialog hapus */}
+      {confirm?.kind === "delete" && (
+        <Dialog
+          open
+          onClose={() => setConfirm(null)}
+          title={confirm.target.type === "folder" ? "Hapus Folder" : "Hapus File"}
+          footer={
+            <>
+              <DialogButton
+                className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+                onClick={() => setConfirm(null)}
+                disabled={!!busy}
+              >
+                Batal
+              </DialogButton>
+              <DialogButton
+                className="bg-red-600 text-white hover:bg-red-500"
+                onClick={doDelete}
+                disabled={!!busy}
+                busy={!!busy}
+              >
+                Ya, Hapus
+              </DialogButton>
+            </>
+          }
+        >
+          {confirm.target.type === "folder" ? (
+            <p className="text-xs text-zinc-400">
+              Hapus folder{" "}
+              <span className="break-all font-semibold text-zinc-200">{confirm.target.key}</span> beserta
+              seluruh isinya{confirm.count != null ? ` (${confirm.count} objek)` : ""}? Tindakan ini tidak
+              bisa dibatalkan.
+            </p>
+          ) : (
+            <p className="text-xs text-zinc-400">
+              Hapus file{" "}
+              <span className="break-all font-semibold text-zinc-200">{confirm.target.key}</span>? Tindakan
+              ini tidak bisa dibatalkan.
+            </p>
+          )}
+        </Dialog>
       )}
     </div>
   );

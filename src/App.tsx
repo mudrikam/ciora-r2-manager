@@ -172,20 +172,7 @@ export default function App() {
           <PropertiesPanel
             settings={settings}
             target={target}
-            onRename={(t) => {
-              window.dispatchEvent(
-                new CustomEvent("r2-panel-action", {
-                  detail: { kind: "rename", target: t },
-                })
-              );
-            }}
-            onDelete={(t) => {
-              window.dispatchEvent(
-                new CustomEvent("r2-panel-action", {
-                  detail: { kind: "delete", target: t },
-                })
-              );
-            }}
+            onSelect={setTarget}
           />
         </div>
       </div>
