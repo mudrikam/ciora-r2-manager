@@ -332,8 +332,14 @@ function HistoryView({ settings }: { settings: Settings }) {
     let alive = true;
     (async () => {
       try {
-        const res = await api.searchObjects(settings, "", "");
-        if (alive) setEntries(res);
+        const res = await api.searchObjects(settings, "", "", 300);
+        if (alive) {
+          // Terbaru dulu, cap 300 file terakhir agar ringan
+          res.sort(
+            (a, b) => Number(b.lastModified ?? 0) - Number(a.lastModified ?? 0)
+          );
+          setEntries(res.slice(0, 300));
+        }
       } catch (e) {
         if (alive) setError(String(e));
       }
@@ -370,6 +376,7 @@ function HistoryView({ settings }: { settings: Settings }) {
         <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
           History
         </span>
+        <span className="shrink-0 text-[9px] text-zinc-600">300 terakhir</span>
         <div className="relative min-w-0 flex-1">
           <Search className="absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-zinc-500" />
           <Input

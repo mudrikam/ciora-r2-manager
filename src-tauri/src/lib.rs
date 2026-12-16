@@ -119,8 +119,9 @@ async fn search_objects(
     s: Settings,
     prefix: String,
     query: String,
+    limit: Option<usize>,
 ) -> Result<Vec<r2::FileEntry>, String> {
-    r2::search_objects(&s, &prefix, &query, 200)
+    r2::search_objects(&s, &prefix, &query, limit.unwrap_or(200))
         .await
         .map_err(|e| e.to_string())
 }

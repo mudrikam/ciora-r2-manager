@@ -7,8 +7,8 @@ export const api = {
   testConnection: (s: Settings) => invoke<void>("test_connection", { s }),
   listDir: (s: Settings, prefix: string) =>
     invoke<DirListing>("list_dir", { s, prefix }),
-  searchObjects: (s: Settings, prefix: string, query: string) =>
-    invoke<FileEntry[]>("search_objects", { s, prefix, query }),
+  searchObjects: (s: Settings, prefix: string, query: string, limit?: number) =>
+    invoke<FileEntry[]>("search_objects", { s, prefix, query, limit }),
   headObject: (s: Settings, key: string) =>
     invoke<ObjectHead>("head_object", { s, key }),
   prefixStats: (s: Settings, prefix: string) =>

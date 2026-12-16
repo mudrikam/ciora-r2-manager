@@ -201,16 +201,29 @@ pub async fn search_objects(
                     size: o.size().unwrap_or_default(),
                     last_modified: o.last_modified().and_then(fmt_time),
                 });
-                if out.len() >= limit {
-                    return Ok(out);
-                }
             }
+        }
+        // Jaga memori: sisihkan yang terbaru saja (urut key dari R2 bukan
+        // urutan waktu, jadi harus scan penuh).
+        if out.len() >= limit * 2 {
+            out.sort_by(|a, b| {
+                let da: i64 = a.last_modified.as_deref().unwrap_or("0").parse().unwrap_or(0);
+                let db: i64 = b.last_modified.as_deref().unwrap_or("0").parse().unwrap_or(0);
+                db.cmp(&da)
+            });
+            out.truncate(limit);
         }
         tok = res.next_continuation_token().map(|t| t.to_string());
         if tok.is_none() {
             break;
         }
     }
+    out.sort_by(|a, b| {
+        let da: i64 = a.last_modified.as_deref().unwrap_or("0").parse().unwrap_or(0);
+        let db: i64 = b.last_modified.as_deref().unwrap_or("0").parse().unwrap_or(0);
+        db.cmp(&da)
+    });
+    out.truncate(limit);
     Ok(out)
 }
 
