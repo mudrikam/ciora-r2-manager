@@ -1000,13 +1000,26 @@ export function FileBrowser({
         })}
       </div>
 
-      {/* Selection action bar (multi-select) */}
-      {selectedKeys.size > 1 && !uploadProgress && (
+      {/* Selection action bar */}
+      {selectedKeys.size > 0 && !uploadProgress && (
         <div className="pointer-events-auto absolute bottom-12 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#18181b] px-3 py-2 shadow-2xl">
           <span className="px-1.5 text-xs font-medium text-blue-400">
             {selectedKeys.size} dipilih
           </span>
           <span className="h-4 w-px bg-zinc-700" />
+          {selectedKeys.size === 1 && (
+            <>
+              <Button variant="ghost" onClick={() => copyUrl(Array.from(selectedKeys)[0])}>
+                <Link className="h-4 w-4" />
+                Salin URL
+              </Button>
+              <Button variant="ghost" onClick={() => copyMd(Array.from(selectedKeys)[0])}>
+                <FileText className="h-4 w-4" />
+                Salin Markdown
+              </Button>
+              <span className="h-4 w-px bg-zinc-700" />
+            </>
+          )}
           <Button
             variant="ghost"
             onClick={() => setConfirm({ kind: "moveBatch", keys: Array.from(selectedKeys) })}
