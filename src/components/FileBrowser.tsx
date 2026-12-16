@@ -96,6 +96,7 @@ export function FileBrowser({
     count: number;
     resolve: (c: "overwrite" | "increment" | "cancel") => void;
   } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; row: Row } | null>(null);
 
   const doUploadFromUrl = async (source: string) => {
     if (!source.trim()) return;
@@ -309,6 +310,27 @@ export function FileBrowser({
           : { type: "file", key: row.key }
       );
     }
+  };
+
+  // Context menu klik kanan: tutup saat klik di luar / Escape
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCtxMenu(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [ctxMenu]);
+
+  const openCtxMenu = (row: Row, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCtxMenu({ x: e.clientX, y: e.clientY, row });
   };
 
   const clearSelection = () => {
@@ -1024,6 +1046,7 @@ export function FileBrowser({
                       : selectedKeys.has(key) && "bg-blue-950"
                   )}
                   onClick={(e) => handleSelect(row, i, e)}
+                  onContextMenu={(e) => openCtxMenu(row, e)}
                   onDoubleClick={() => {
                     if (isFolder) setPrefix(key);
                     else if (isImage(name)) setPreviewKey(key);
@@ -1083,6 +1106,7 @@ export function FileBrowser({
               <button
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 onClick={(e) => handleSelect(row, i, e)}
+                onContextMenu={(e) => openCtxMenu(row, e)}
                 onDoubleClick={() => {
                   if (isFolder) {
                     setPrefix(key);
@@ -1285,6 +1309,54 @@ export function FileBrowser({
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Context menu klik kanan */}
+      {ctxMenu && (
+        <div
+          className="fixed z-[90] flex w-44 flex-col gap-0.5 rounded-xl bg-[#18181b] p-1 shadow-2xl"
+          style={{
+            top: Math.min(ctxMenu.y, window.innerHeight - 220),
+            left: Math.min(ctxMenu.x, window.innerWidth - 190),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {(() => {
+            const row = ctxMenu.row;
+            const isFolder = row.type === "folder";
+            const name = baseName(row.key);
+            const items: { label: string; action: () => void }[] = [];
+            if (!isFolder && isImage(name))
+              items.push({ label: "Preview", action: () => setPreviewKey(row.key) });
+            if (!isFolder) {
+              items.push({ label: "Salin URL", action: () => copyUrl(row.key) });
+              items.push({ label: "Salin Markdown", action: () => copyMd(row.key) });
+              items.push({ label: "Buka di Browser", action: () => openBrowser(row.key) });
+            } else {
+              items.push({ label: "Buka Folder", action: () => setPrefix(row.key) });
+            }
+            items.push({
+              label: "Rename",
+              action: () => {
+                setSelected(row);
+                setConfirm({ kind: "rename", row, name });
+              },
+            });
+            items.push({ label: "Hapus", action: () => askDelete(row) });
+            return items.map((it) => (
+              <button
+                key={it.label}
+                className="flex items-center rounded-lg px-2 py-1.5 text-left text-xs text-zinc-300 hover:bg-[#27272a] hover:text-zinc-100"
+                onClick={() => {
+                  setCtxMenu(null);
+                  it.action();
+                }}
+              >
+                {it.label}
+              </button>
+            ));
+          })()}
         </div>
       )}
 

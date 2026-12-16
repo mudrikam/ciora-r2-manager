@@ -327,6 +327,9 @@ function HistoryView({ settings }: { settings: Settings }) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const [serverResults, setServerResults] = useState<FileEntry[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [ctx, setCtx] = useState<{ x: number; y: number; entry: FileEntry } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -349,14 +352,31 @@ function HistoryView({ settings }: { settings: Settings }) {
     };
   }, [settings]);
 
+  // Filter kosong = 300 terakhir (cache lokal). Ketik >=2 karakter =
+  // cari SEMUA file di bucket via server, bukan hanya 300 yang dimuat.
+  useEffect(() => {
+    const q = filter.trim();
+    if (q.length < 2) {
+      setServerResults(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const t = setTimeout(() => {
+      api
+        .searchObjects(settings, "", q, 300)
+        .then(setServerResults)
+        .catch(() => setServerResults([]))
+        .finally(() => setSearching(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [filter, settings]);
+
   const groups = useMemo(() => {
-    if (!entries) return [];
-    const q = filter.trim().toLowerCase();
-    const filtered = q
-      ? entries.filter((e) => e.key.toLowerCase().includes(q))
-      : entries;
+    const source = serverResults ?? entries;
+    if (!source) return [];
     const byDate = new Map<string, FileEntry[]>();
-    for (const e of filtered) {
+    for (const e of source) {
       const d = e.lastModified
         ? new Date(Number(e.lastModified) * 1000)
         : null;
@@ -366,9 +386,11 @@ function HistoryView({ settings }: { settings: Settings }) {
       byDate.set(label, arr);
     }
     return Array.from(byDate.entries());
-  }, [entries, filter]);
+  }, [entries, serverResults]);
 
-  const previewEntry = entries?.find((e) => e.key === previewKey);
+  const previewEntry = (serverResults ?? entries)?.find(
+    (e) => e.key === previewKey
+  );
 
   return (
     <div className="flex h-full flex-col gap-2 p-3">
@@ -385,7 +407,9 @@ function HistoryView({ settings }: { settings: Settings }) {
             placeholder="Filter..."
             className="h-7 rounded-full pl-7 pr-6 text-[11px]"
           />
-          {filter && (
+          {searching ? (
+            <Spinner className="absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2" />
+          ) : filter ? (
             <button
               className="absolute right-2 top-1/2 flex h-3.5 w-3.5 -translate-y-1/2 items-center justify-center rounded-full text-zinc-500 hover:bg-[#27272a] hover:text-zinc-200"
               onClick={() => setFilter("")}
@@ -393,7 +417,7 @@ function HistoryView({ settings }: { settings: Settings }) {
             >
               <X className="h-2.5 w-2.5" />
             </button>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -420,6 +444,7 @@ function HistoryView({ settings }: { settings: Settings }) {
                   settings={settings}
                   entry={e}
                   onPreview={() => setPreviewKey(e.key)}
+                  onContext={(x, y) => setCtx({ x, y, entry: e })}
                 />
               ))}
             </div>
@@ -435,7 +460,120 @@ function HistoryView({ settings }: { settings: Settings }) {
           onClose={() => setPreviewKey(null)}
         />
       )}
+
+      {/* Context menu klik kanan */}
+      {ctx && (
+        <HistoryContextMenu
+          settings={settings}
+          entry={ctx.entry}
+          x={ctx.x}
+          y={ctx.y}
+          onClose={() => setCtx(null)}
+          onPreview={() => {
+            setPreviewKey(ctx.entry.key);
+            setCtx(null);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function HistoryContextMenu({
+  settings,
+  entry,
+  x,
+  y,
+  onClose,
+  onPreview,
+}: {
+  settings: Settings;
+  entry: FileEntry;
+  x: number;
+  y: number;
+  onClose: () => void;
+  onPreview: () => void;
+}) {
+  useEffect(() => {
+    const close = () => onClose();
+    window.addEventListener("click", close);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [onClose]);
+
+  const url = formatUrl(
+    settings.urlFormat || DEFAULT_URL_TEMPLATE,
+    settings.publicBaseUrl,
+    entry.key
+  );
+  const copy = (text: string, label: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => toast("success", `${label} disalin.`),
+      () => toast("error", "Gagal menyalin.")
+    );
+    onClose();
+  };
+
+  const top = Math.min(y, window.innerHeight - 160);
+  const left = Math.min(x, window.innerWidth - 190);
+  return (
+    <div
+      className="fixed z-[90] flex w-44 flex-col gap-0.5 rounded-xl bg-[#18181b] p-1 shadow-2xl"
+      style={{ top, left }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {isImage(entry.key) && (
+        <HistoryMenuItem label="Preview" onClick={onPreview} />
+      )}
+      {url && (
+        <HistoryMenuItem
+          label="Salin URL"
+          onClick={() => copy(url, "URL")}
+        />
+      )}
+      {url && (
+        <HistoryMenuItem
+          label="Salin Markdown"
+          onClick={() =>
+            copy(
+              formatUrlMd(
+                settings.urlFormat || DEFAULT_URL_TEMPLATE,
+                settings.publicBaseUrl,
+                entry.key
+              ),
+              "Markdown"
+            )
+          }
+        />
+      )}
+      <HistoryMenuItem
+        label="Salin Key"
+        onClick={() => copy(entry.key, "Key")}
+      />
+    </div>
+  );
+}
+
+function HistoryMenuItem({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-zinc-300 hover:bg-[#27272a] hover:text-zinc-100"
+      onClick={onClick}
+    >
+      {label}
+    </button>
   );
 }
 
@@ -453,10 +591,12 @@ function HistoryRow({
   settings,
   entry,
   onPreview,
+  onContext,
 }: {
   settings: Settings;
   entry: FileEntry;
   onPreview: () => void;
+  onContext: (x: number, y: number) => void;
 }) {
   const [src, setSrc] = useState<string | null>(null);
   const img = isImage(entry.key);
@@ -490,6 +630,10 @@ function HistoryRow({
     <button
       className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-[#202024]"
       onClick={onPreview}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContext(e.clientX, e.clientY);
+      }}
       title={entry.key}
     >
       <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#0f0f12]">
