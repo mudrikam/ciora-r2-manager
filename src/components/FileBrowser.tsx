@@ -673,17 +673,28 @@ export function FileBrowser({
     const row2 = row as Row;
     const oldName = baseName(row2.key);
     const parentPrefix = row2.key.slice(0, row2.key.length - oldName.length);
+    const newKey =
+      parentPrefix + name.trim() + (row2.type === "folder" ? "/" : "");
     setBusy(row2.key);
     try {
       if (row2.type === "folder") {
-        await api.renamePrefix(settings, row2.key, parentPrefix + name.trim() + "/");
+        await api.renamePrefix(settings, row2.key, newKey);
         toast("success", "Folder direname.");
       } else {
-        await api.renameObject(settings, row2.key, parentPrefix + name.trim());
+        await api.renameObject(settings, row2.key, newKey);
         toast("success", "File direname.");
       }
       setConfirm(null);
-      await refresh(prefix);
+      invalidateAll();
+      // Kalau yang direname folder yang sedang dibuka (atau di dalamnya),
+      // ikuti ke path baru. Kalau item terpilih, kosongkan properties.
+      if (prefixRef.current.startsWith(row2.key)) {
+        if (selected?.key === row2.key) clearSelection();
+        setPrefix(newKey + prefixRef.current.slice(row2.key.length));
+      } else {
+        if (selected?.key === row2.key) clearSelection();
+        await refreshAfterMutation(prefixRef.current);
+      }
     } catch (e) {
       toast("error", String(e));
     } finally {
