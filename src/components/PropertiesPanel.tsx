@@ -632,9 +632,12 @@ function HistoryRow({
   }, [settings, entry.key, img]);
 
   const d = entry.lastModified ? new Date(Number(entry.lastModified) * 1000) : null;
+  // Outer div (bukan button): berisi nested button quick actions
   return (
-    <button
-      className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-[#202024]"
+    <div
+      role="button"
+      tabIndex={0}
+      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-[#202024]"
       onClick={onPreview}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -693,7 +696,7 @@ function HistoryRow({
         </span>
         <span className="block text-[9px] text-zinc-600">{humanSize(entry.size)}</span>
       </span>
-    </button>
+    </div>
   );
 }
 
