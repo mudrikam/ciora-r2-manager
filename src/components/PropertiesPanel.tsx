@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Input, Spinner } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { api, type ObjectHead, type PrefixStats } from "@/lib/api";
+import { api, type FileEntry, type ObjectHead, type PrefixStats } from "@/lib/api";
+import { IconFor } from "@/components/icons";
 import type { Settings } from "@/lib/types";
 import { baseName, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize } from "@/lib/utils";
 import { thumbCache } from "@/lib/cache";
-import { Copy, ExternalLink, FileText, KeyRound, Link, Pencil, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, FileText, KeyRound, Link, Pencil, Search, Trash2, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 type Target =
@@ -66,11 +67,7 @@ export function PropertiesPanel({
   }, [settings, target]);
 
   if (!target) {
-    return (
-      <div className="flex h-full items-center justify-center px-4 text-center text-xs text-zinc-500">
-        Pilih file atau folder untuk melihat properti.
-      </div>
-    );
+    return <HistoryView settings={settings} />;
   }
 
   const url = formatUrl(
@@ -318,6 +315,239 @@ function Thumb({
         <Spinner className="h-5 w-5" />
       )}
     </button>
+  );
+}
+
+// Panel "History": seluruh file di bucket, terbaru dulu, dikelompokkan
+// per tanggal (Today/Kemarin/ tanggal). Cache 60s via dirCache? Tidak:
+// pakai thumbCache untuk gambar, listing via searchObjects (query kosong
+// = semua objek, cap 200).
+function HistoryView({ settings }: { settings: Settings }) {
+  const [entries, setEntries] = useState<FileEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await api.searchObjects(settings, "", "");
+        if (alive) setEntries(res);
+      } catch (e) {
+        if (alive) setError(String(e));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [settings]);
+
+  const groups = useMemo(() => {
+    if (!entries) return [];
+    const q = filter.trim().toLowerCase();
+    const filtered = q
+      ? entries.filter((e) => e.key.toLowerCase().includes(q))
+      : entries;
+    const byDate = new Map<string, FileEntry[]>();
+    for (const e of filtered) {
+      const d = e.lastModified
+        ? new Date(Number(e.lastModified) * 1000)
+        : null;
+      const label = d ? dateGroupLabel(d) : "Tanpa tanggal";
+      const arr = byDate.get(label) ?? [];
+      arr.push(e);
+      byDate.set(label, arr);
+    }
+    return Array.from(byDate.entries());
+  }, [entries, filter]);
+
+  const previewEntry = entries?.find((e) => e.key === previewKey);
+
+  return (
+    <div className="flex h-full flex-col gap-2 p-3">
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          History
+        </span>
+        <div className="relative min-w-0 flex-1">
+          <Search className="absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-zinc-500" />
+          <Input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter..."
+            className="h-7 rounded-full pl-7 pr-6 text-[11px]"
+          />
+          {filter && (
+            <button
+              className="absolute right-2 top-1/2 flex h-3.5 w-3.5 -translate-y-1/2 items-center justify-center rounded-full text-zinc-500 hover:bg-[#27272a] hover:text-zinc-200"
+              onClick={() => setFilter("")}
+              aria-label="Bersihkan filter"
+            >
+              <X className="h-2.5 w-2.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {error ? (
+          <p className="px-1 py-4 text-center text-[11px] text-red-400">{error}</p>
+        ) : entries === null ? (
+          <div className="flex justify-center py-6">
+            <Spinner className="h-4 w-4" />
+          </div>
+        ) : groups.length === 0 ? (
+          <p className="px-1 py-4 text-center text-[11px] text-zinc-600">
+            {filter ? "Tidak ada hasil." : "Bucket kosong."}
+          </p>
+        ) : (
+          groups.map(([label, list]) => (
+            <div key={label} className="mb-2">
+              <p className="px-1 py-1 text-[9px] font-semibold uppercase tracking-wider text-zinc-600">
+                {label}
+              </p>
+              {list.map((e) => (
+                <HistoryRow
+                  key={e.key}
+                  settings={settings}
+                  entry={e}
+                  onPreview={() => setPreviewKey(e.key)}
+                />
+              ))}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Preview lightbox */}
+      {previewEntry && isImage(previewEntry.key) && (
+        <HistoryPreview
+          settings={settings}
+          objKey={previewEntry.key}
+          onClose={() => setPreviewKey(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function dateGroupLabel(d: Date): string {
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.round((startToday.getTime() - day.getTime()) / 86400000);
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function HistoryRow({
+  settings,
+  entry,
+  onPreview,
+}: {
+  settings: Settings;
+  entry: FileEntry;
+  onPreview: () => void;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const img = isImage(entry.key);
+
+  useEffect(() => {
+    if (!img) return;
+    let alive = true;
+    (async () => {
+      const hit = thumbCache.get(entry.key);
+      if (hit) {
+        if (alive) setSrc(hit);
+        return;
+      }
+      try {
+        const b64 = await api.getObjectData(settings, entry.key);
+        if (!alive) return;
+        const data = `data:${contentTypeFor(entry.key)};base64,${b64}`;
+        thumbCache.set(entry.key, data);
+        setSrc(data);
+      } catch {
+        // thumbnail gagal: biarkan icon saja
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [settings, entry.key, img]);
+
+  const d = entry.lastModified ? new Date(Number(entry.lastModified) * 1000) : null;
+  return (
+    <button
+      className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-[#202024]"
+      onClick={onPreview}
+      title={entry.key}
+    >
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#0f0f12]">
+        {src ? (
+          <img src={src} alt="" className="h-full w-full object-cover" draggable={false} />
+        ) : (
+          <IconFor name={entry.key} />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[11px] text-zinc-200">{baseName(entry.key)}</span>
+        <span className="block truncate text-[9px] text-zinc-600">{entry.key}</span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className="block text-[9px] text-zinc-500">
+          {d ? d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "-"}
+        </span>
+        <span className="block text-[9px] text-zinc-600">{humanSize(entry.size)}</span>
+      </span>
+    </button>
+  );
+}
+
+function HistoryPreview({
+  settings,
+  objKey,
+  onClose,
+}: {
+  settings: Settings;
+  objKey: string;
+  onClose: () => void;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    (async () => {
+      const hit = thumbCache.get(objKey);
+      if (hit) {
+        setSrc(hit);
+        return;
+      }
+      try {
+        const b64 = await api.getObjectData(settings, objKey);
+        const data = `data:${contentTypeFor(objKey)};base64,${b64}`;
+        thumbCache.set(objKey, data);
+        setSrc(data);
+      } catch {
+        setSrc(null);
+      }
+    })();
+  }, [settings, objKey]);
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-6"
+      onClick={onClose}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt={baseName(objKey)}
+          className="max-h-full max-w-full rounded-xl object-contain"
+        />
+      ) : (
+        <Spinner className="h-6 w-6" />
+      )}
+    </div>
   );
 }
 
