@@ -106,16 +106,23 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col">
       {/* Header brand */}
-      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-zinc-800 px-4">
-        <img src={logoUrl} alt="Logo" className="h-7 w-7 object-contain" />
-        <span className="text-sm font-semibold text-zinc-100">
-          Ciora R2 Manager
-        </span>
-        {appVersion && (
-          <span className="rounded-full bg-[#27272a] px-2 py-0.5 text-[10px] font-medium text-zinc-500">
-            v{appVersion}
+      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-zinc-800 px-4">
+        <img src={logoUrl} alt="Logo" className="h-8 w-8 object-contain" />
+        <div className="flex min-w-0 flex-col">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-zinc-100">
+              Ciora R2 Manager
+            </span>
+            {appVersion && (
+              <span className="rounded-full bg-[#27272a] px-2 py-0.5 text-[10px] font-medium text-zinc-500">
+                v{appVersion}
+              </span>
+            )}
+          </div>
+          <span className="truncate text-[10px] text-zinc-500">
+            Cloudflare R2 file manager - browse, upload, organize
           </span>
-        )}
+        </div>
         <div className="ml-auto flex items-center gap-2">
           <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
