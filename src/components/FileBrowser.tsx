@@ -328,18 +328,14 @@ export function FileBrowser({
     return `${base} (1)${ext}`;
   }
 
-  const doUploadRef = useRef(doUpload);
-  useEffect(() => {
-    doUploadRef.current = doUpload;
-  });
-
   const pickAndUpload = async () => {
     const sel = await open({ multiple: true });
     if (!sel) return;
     await doUpload(sel);
   };
 
-  // Drag & drop dari OS Explorer: Tauri v2 window drag-drop event (dapat path asli)
+  // Drag & drop dari OS Explorer: HTML5 drop (dragDropEnabled false agar
+  // HTML5 DnD internal jalan di WebView2), file dibaca sebagai data URL.
   const prefixRef = useRef(prefix);
   const uploadingRef = useRef(false);
   useEffect(() => {
@@ -347,30 +343,70 @@ export function FileBrowser({
   }, [prefix]);
 
   useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    let disposed = false;
-    const t = async () => {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      if (disposed) return;
-      const win = getCurrentWindow();
-      unlisten = await win.onDragDropEvent((event) => {
-        if (event.payload.type === "over") {
-          setDragOver(true);
-        } else if (event.payload.type === "drop") {
-          setDragOver(false);
-          const paths = event.payload.paths;
-          if (paths && paths.length > 0) doUploadRef.current(paths);
-        } else {
-          setDragOver(false);
+    const isOsDrag = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.types ?? []).includes("Files") &&
+      !Array.from(e.dataTransfer?.types ?? []).includes("application/x-r2-keys");
+    const onDragOver = (e: DragEvent) => {
+      if (!isOsDrag(e)) return;
+      e.preventDefault();
+      setDragOver(true);
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!isOsDrag(e)) return;
+      if (e.relatedTarget === null) setDragOver(false);
+    };
+    const onDrop = async (e: DragEvent) => {
+      if (!isOsDrag(e)) return;
+      e.preventDefault();
+      setDragOver(false);
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (files.length === 0) return;
+      if (uploadingRef.current) {
+        toast("error", "Upload sedang berjalan. Tunggu selesai.");
+        return;
+      }
+      uploadingRef.current = true;
+      setUploading(true);
+      setUploadProgress({ done: 0, total: files.length, phase: "reading", key: "" });
+      let ok = 0;
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          setUploadProgress({
+            done: i,
+            total: files.length,
+            phase: "reading",
+            key: f.name,
+          });
+          const dataUrl = await new Promise<string>((res, rej) => {
+            const r = new FileReader();
+            r.onload = () => res(String(r.result));
+            r.onerror = () => rej(r.error);
+            r.readAsDataURL(f);
+          });
+          await api.uploadFromUrl(settings, dataUrl, f.name, prefixRef.current);
+          ok++;
         }
-      });
+        toast("success", `${ok} file terupload.`);
+        await refresh(prefixRef.current);
+      } catch (err) {
+        toast("error", String(err));
+      } finally {
+        uploadingRef.current = false;
+        setUploading(false);
+        setUploadProgress(null);
+      }
     };
-    t();
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
     return () => {
-      disposed = true;
-      unlisten?.();
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, refresh]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -1421,6 +1457,8 @@ function phaseLabel(phase: string): string {
   switch (phase) {
     case "checking":
       return "Memeriksa konflik...";
+    case "reading":
+      return "Membaca file...";
     case "preparing":
       return "Menyiapkan...";
     case "converting":
