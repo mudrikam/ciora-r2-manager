@@ -298,6 +298,9 @@ export function FileBrowser({
   const clearSelection = () => {
     setSelectedKeys(new Set());
     setSelected(null);
+    anchorRef.current = -1;
+    // Panel properties hanya tampil saat ada seleksi aktif
+    onSelect(null);
   };
 
   const doUpload = async (paths: string[]) => {
@@ -526,7 +529,7 @@ export function FileBrowser({
         await api.deleteKeys(settings, [row.key]);
         toast("success", "File dihapus.");
       }
-      if (selected?.key === row.key) setSelected(null);
+      if (selected?.key === row.key) clearSelection();
       setConfirm(null);
       await refreshAfterMutation(prefix);
     } catch (e) {
