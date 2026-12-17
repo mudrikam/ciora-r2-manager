@@ -152,8 +152,11 @@ async fn search_objects(
 }
 
 #[tauri::command]
-fn expand_paths(paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
-    r2::expand_paths(&paths, &prefix)
+async fn expand_paths(paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
+    // Walk folder bisa besar: jalankan di thread pool, jangan block UI
+    tokio::task::spawn_blocking(move || r2::expand_paths(&paths, &prefix))
+        .await
+        .unwrap_or_default()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -170,6 +173,25 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            // Window dibuat programatik agar bisa memasang on_navigation:
+            // drop folder/file dari OS tidak boleh membuat webview
+            // navigasi ke file:// (gejala: blank window / "crash").
+            let win = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("Ciora R2 Manager")
+            .inner_size(1200.0, 780.0)
+            .min_inner_size(900.0, 600.0)
+            .center()
+            .resizable(true)
+            .on_navigation(|url| {
+                let scheme = url.scheme();
+                scheme == "http" || scheme == "https" || scheme == "tauri" || scheme == "asset"
+            })
+            .build()?;
+            let _ = win;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

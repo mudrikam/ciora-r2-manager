@@ -10,19 +10,7 @@
     "beforeBuildCommand": "npm run build"
   },
   "app": {
-    "windows": [
-      {
-        "title": "Ciora R2 Manager",
-        "width": 1200,
-        "height": 780,
-        "minWidth": 900,
-        "minHeight": 600,
-        "center": true,
-        "resizable": true,
-        "fullscreen": false,
-        "backgroundColor": "#09090b"
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }
