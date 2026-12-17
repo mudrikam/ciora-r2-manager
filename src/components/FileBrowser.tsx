@@ -1154,7 +1154,7 @@ export function FileBrowser({
 
       {/* Selection action bar */}
       {selectedKeys.size > 0 && !uploadProgress && (
-        <div className="pointer-events-auto absolute bottom-12 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#18181b] px-3 py-2 shadow-2xl">
+        <div className="pointer-events-auto fixed bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#18181b] px-3 py-2 shadow-2xl">
           {selectedKeys.size === 1 ? (
             <>
               <Button variant="ghost" onClick={copyUrlSelection}>
@@ -1319,30 +1319,70 @@ export function FileBrowser({
             const row = ctxMenu.row;
             const isFolder = row.type === "folder";
             const name = baseName(row.key);
+            // Klik kanan pada item yang TIDAK bagian dari multi-select:
+            // jadikan seleksi solo agar aksi mengenai item itu.
+            const multi = selectedKeys.has(row.key) && selectedKeys.size > 1;
+            if (!multi && !selectedKeys.has(row.key)) {
+              setSelectedKeys(new Set([row.key]));
+              setSelected(row);
+            }
             const items: {
               label: string;
               icon: React.ReactNode;
               action: () => void;
               danger?: boolean;
             }[] = [];
-            if (!isFolder && isImage(name))
-              items.push({ label: "Preview", icon: <Eye className="h-3.5 w-3.5" />, action: () => setPreviewKey(row.key) });
-            if (!isFolder) {
-              items.push({ label: "Salin URL", icon: <Link className="h-3.5 w-3.5" />, action: () => copyUrl(row.key) });
-              items.push({ label: "Salin Markdown", icon: <FileText className="h-3.5 w-3.5" />, action: () => copyMd(row.key) });
-              items.push({ label: "Buka di Browser", icon: <ExternalLink className="h-3.5 w-3.5" />, action: () => openBrowser(row.key) });
+            if (multi) {
+              const n = selectedKeys.size;
+              items.push({
+                label: `Salin URL (${n})`,
+                icon: <Link className="h-3.5 w-3.5" />,
+                action: copyUrlSelection,
+              });
+              items.push({
+                label: `Salin Markdown (${n})`,
+                icon: <FileText className="h-3.5 w-3.5" />,
+                action: copyMdSelection,
+              });
+              items.push({
+                label: `Pindahkan (${n})`,
+                icon: <FolderInput className="h-3.5 w-3.5" />,
+                action: () =>
+                  setConfirm({ kind: "moveBatch", keys: Array.from(selectedKeys) }),
+              });
+              items.push({
+                label: `Hapus (${n})`,
+                icon: <Trash2 className="h-3.5 w-3.5" />,
+                action: () =>
+                  setConfirm({ kind: "deleteBatch", keys: Array.from(selectedKeys) }),
+                danger: true,
+              });
             } else {
-              items.push({ label: "Buka Folder", icon: <FolderOpen className="h-3.5 w-3.5" />, action: () => setPrefix(row.key) });
+              if (!isFolder && isImage(name))
+                items.push({ label: "Preview", icon: <Eye className="h-3.5 w-3.5" />, action: () => setPreviewKey(row.key) });
+              if (!isFolder) {
+                items.push({ label: "Salin URL", icon: <Link className="h-3.5 w-3.5" />, action: () => copyUrl(row.key) });
+                items.push({ label: "Salin Markdown", icon: <FileText className="h-3.5 w-3.5" />, action: () => copyMd(row.key) });
+                items.push({ label: "Buka di Browser", icon: <ExternalLink className="h-3.5 w-3.5" />, action: () => openBrowser(row.key) });
+              } else {
+                items.push({ label: "Buka Folder", icon: <FolderOpen className="h-3.5 w-3.5" />, action: () => setPrefix(row.key) });
+              }
+              items.push({
+                label: "Pindahkan",
+                icon: <FolderInput className="h-3.5 w-3.5" />,
+                action: () =>
+                  setConfirm({ kind: "moveBatch", keys: [row.key] }),
+              });
+              items.push({
+                label: "Rename",
+                icon: <Pencil className="h-3.5 w-3.5" />,
+                action: () => {
+                  setSelected(row);
+                  setConfirm({ kind: "rename", row, name });
+                },
+              });
+              items.push({ label: "Hapus", icon: <Trash2 className="h-3.5 w-3.5" />, action: () => askDelete(row), danger: true });
             }
-            items.push({
-              label: "Rename",
-              icon: <Pencil className="h-3.5 w-3.5" />,
-              action: () => {
-                setSelected(row);
-                setConfirm({ kind: "rename", row, name });
-              },
-            });
-            items.push({ label: "Hapus", icon: <Trash2 className="h-3.5 w-3.5" />, action: () => askDelete(row), danger: true });
             return items.map((it) => (
               <button
                 key={it.label}
