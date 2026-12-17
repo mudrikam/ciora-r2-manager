@@ -1154,7 +1154,7 @@ export function FileBrowser({
 
       {/* Selection action bar */}
       {selectedKeys.size > 0 && !uploadProgress && (
-        <div className="pointer-events-auto fixed bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#18181b] px-3 py-2 shadow-2xl">
+        <div className="pointer-events-auto absolute bottom-12 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#18181b] px-3 py-2 shadow-2xl">
           {selectedKeys.size === 1 ? (
             <>
               <Button variant="ghost" onClick={copyUrlSelection}>
