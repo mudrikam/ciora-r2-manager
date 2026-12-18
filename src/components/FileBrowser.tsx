@@ -4,6 +4,7 @@ import { Dialog, DialogButton } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { IconFor } from "@/components/icons";
 import { api, type DirListing, type FileEntry } from "@/lib/api";
+import { setRetryStatusListener } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 import { baseName, cn, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, parentPrefix as parentPrefixOf, setUiPref, uiPref } from "@/lib/utils";
 import { getCachedDir, setCachedDir, invalidateAll, thumbCache } from "@/lib/cache";
@@ -174,6 +175,27 @@ export function FileBrowser({
   // Force refresh dengan feedback minimal 500ms supaya user yakin
   // aksinya jalan walau fetch selesai instan.
   const [refreshSpin, setRefreshSpin] = useState(false);
+  const [retryMsg, setRetryMsg] = useState<string | null>(null);
+
+  // Status auto-reconnect dari lapisan IPC
+  useEffect(() => {
+    setRetryStatusListener((msg) => setRetryMsg(msg));
+    return () => setRetryStatusListener(() => {});
+  }, []);
+
+  // Koneksi balik setelah retry terakhir gagal: coba listing lagi otomatis
+  // (throttle 10s agar tidak hammering saat jaringan masih mati)
+  const lastAutoRetryRef = useRef(0);
+  useEffect(() => {
+    if (retryMsg !== null || loading) return;
+    const now = Date.now();
+    if (now - lastAutoRetryRef.current < 10000) return;
+    lastAutoRetryRef.current = now;
+    const t = setTimeout(() => void refresh(prefix), 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retryMsg]);
+
   const forceRefresh = useCallback(
     async (p: string) => {
       const start = Date.now();
@@ -1236,10 +1258,18 @@ export function FileBrowser({
           <span
             className={cn(
               "h-1.5 w-1.5 rounded-full",
-              loading ? "bg-amber-400" : "bg-emerald-400"
+              loading || retryMsg
+                ? "bg-amber-400"
+                : "bg-emerald-400"
             )}
           />
-          {loading ? "Memuat..." : "Connected"}
+          {retryMsg ? (
+            <span className="text-amber-400">{retryMsg}</span>
+          ) : loading ? (
+            "Memuat..."
+          ) : (
+            "Connected"
+          )}
         </div>
       </div>
 

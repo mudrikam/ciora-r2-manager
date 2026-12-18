@@ -1,58 +1,104 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import type { Settings } from "./types";
 
+// Auto-reconnect: retry operasi yang gagal karena jaringan (bukan error
+// kredensial/permission). Status dipancarkan ke status bar.
+let onRetryStatus: ((msg: string | null) => void) | null = null;
+export function setRetryStatusListener(fn: (msg: string | null) => void) {
+  onRetryStatus = fn;
+}
+
+const NO_RETRY = [
+  "InvalidAccessKeyId",
+  "SignatureDoesNotMatch",
+  "AccessDenied",
+  "NoSuchKey",
+  "NoSuchBucket",
+  "403",
+  "404",
+  "HTTPS",
+];
+
+const RETRY_DELAYS_MS = [1000, 2000, 4000];
+
+async function rinvoke<T>(
+  cmd: string,
+  args?: InvokeArgs,
+  options?: InvokeOptions
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const r = await invoke<T>(cmd, args, options);
+      onRetryStatus?.(null);
+      return r;
+    } catch (e) {
+      const msg = String(e);
+      if (
+        attempt >= RETRY_DELAYS_MS.length ||
+        NO_RETRY.some((k) => msg.includes(k))
+      ) {
+        onRetryStatus?.(null);
+        throw e;
+      }
+      onRetryStatus?.(
+        `Menyambung ulang... (${attempt + 1}/${RETRY_DELAYS_MS.length})`
+      );
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
 export const api = {
-  loadSettings: () => invoke<Settings>("load_settings"),
-  saveSettings: (s: Settings) => invoke<void>("save_settings", { s }),
-  testConnection: (s: Settings) => invoke<void>("test_connection", { s }),
+  loadSettings: () => rinvoke<Settings>("load_settings"),
+  saveSettings: (s: Settings) => rinvoke<void>("save_settings", { s }),
+  testConnection: (s: Settings) => rinvoke<void>("test_connection", { s }),
   listDir: (s: Settings, prefix: string) =>
-    invoke<DirListing>("list_dir", { s, prefix }),
+    rinvoke<DirListing>("list_dir", { s, prefix }),
   searchObjects: (s: Settings, prefix: string, query: string, limit?: number) =>
-    invoke<FileEntry[]>("search_objects", { s, prefix, query, limit }),
+    rinvoke<FileEntry[]>("search_objects", { s, prefix, query, limit }),
   headObject: (s: Settings, key: string) =>
-    invoke<ObjectHead>("head_object", { s, key }),
+    rinvoke<ObjectHead>("head_object", { s, key }),
   prefixStats: (s: Settings, prefix: string) =>
-    invoke<PrefixStats>("prefix_stats", { s, prefix }),
+    rinvoke<PrefixStats>("prefix_stats", { s, prefix }),
   uploadFiles: (s: Settings, items: UploadItem[]) =>
-    invoke<void>("upload_files", { s, items }),
+    rinvoke<void>("upload_files", { s, items }),
   createFolder: (s: Settings, prefix: string) =>
-    invoke<void>("create_folder", { s, prefix }),
+    rinvoke<void>("create_folder", { s, prefix }),
   deleteKeys: (s: Settings, keys: string[]) =>
-    invoke<void>("delete_keys", { s, keys }),
+    rinvoke<void>("delete_keys", { s, keys }),
   deletePrefix: (s: Settings, prefix: string) =>
-    invoke<number>("delete_prefix", { s, prefix }),
+    rinvoke<number>("delete_prefix", { s, prefix }),
   renameObject: (s: Settings, src: string, dst: string) =>
-    invoke<void>("rename_object", { s, src, dst }),
+    rinvoke<void>("rename_object", { s, src, dst }),
   renamePrefix: (s: Settings, src: string, dst: string) =>
-    invoke<number>("rename_prefix", { s, src, dst }),
+    rinvoke<number>("rename_prefix", { s, src, dst }),
   updateMetadata: (
     s: Settings,
     key: string,
     contentType?: string,
     cacheControl?: string
   ) =>
-    invoke<void>("update_metadata", { s, key, contentType, cacheControl }),
+    rinvoke<void>("update_metadata", { s, key, contentType, cacheControl }),
   getObjectData: (s: Settings, key: string) =>
-    invoke<string>("get_object_data", { s, key }),
+    rinvoke<string>("get_object_data", { s, key }),
   uploadFromUrl: (s: Settings, source: string, name?: string, prefix = "") =>
-    invoke<string>("upload_from_url", { s, source, name, prefix }),
+    rinvoke<string>("upload_from_url", { s, source, name, prefix }),
   // Raw IPC: byte mentah, tanpa base64/JSON (cepat untuk file besar)
   uploadFileBytes: async (name: string, prefix: string, buf: ArrayBuffer) => {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<string>("upload_file_bytes", new Uint8Array(buf), {
+    return rinvoke<string>("upload_file_bytes", new Uint8Array(buf), {
       headers: {
         "x-file-name": encodeURIComponent(name),
         "x-prefix": encodeURIComponent(prefix),
       },
-    }) as Promise<string>;
+    });
   },
-  cancelUpload: () => invoke<void>("cancel_upload"),
+  cancelUpload: () => rinvoke<void>("cancel_upload"),
   parseClipboardText: (text: string) =>
-    invoke<{ source: string; name?: string } | null>("parse_clipboard_text", {
+    rinvoke<{ source: string; name?: string } | null>("parse_clipboard_text", {
       text,
     }),
   expandPaths: (paths: string[], prefix: string) =>
-    invoke<UploadItem[]>("expand_paths", { paths, prefix }),
+    rinvoke<UploadItem[]>("expand_paths", { paths, prefix }),
 };
 
 export type DirListing = { folders: string[]; files: FileEntry[] };
