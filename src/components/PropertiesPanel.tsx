@@ -6,7 +6,7 @@ import { api, type FileEntry, type ObjectHead, type PrefixStats } from "@/lib/ap
 import { IconFor } from "@/components/icons";
 import type { Settings } from "@/lib/types";
 import { baseName, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, parentPrefix } from "@/lib/utils";
-import { thumbCache } from "@/lib/cache";
+import { thumbCache, getHistoryCache, setHistoryCache } from "@/lib/cache";
 import { Copy, ExternalLink, Eye, FileText, FolderOpen, KeyRound, Link, Pencil, Search, Trash2, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -487,6 +487,12 @@ function HistoryView({ settings }: { settings: Settings }) {
 
   useEffect(() => {
     let alive = true;
+    // Cache 60s: navigasi antar folder tidak men-trigger scan ulang bucket
+    const cached = getHistoryCache();
+    if (cached) {
+      setEntries(cached);
+      return;
+    }
     (async () => {
       try {
         const res = await api.searchObjects(settings, "", "", 300);
@@ -495,7 +501,9 @@ function HistoryView({ settings }: { settings: Settings }) {
           res.sort(
             (a, b) => Number(b.lastModified ?? 0) - Number(a.lastModified ?? 0)
           );
-          setEntries(res.slice(0, 300));
+          const capped = res.slice(0, 300);
+          setHistoryCache(capped);
+          setEntries(capped);
         }
       } catch (e) {
         if (alive) setError(String(e));
