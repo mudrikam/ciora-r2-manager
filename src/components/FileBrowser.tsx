@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, openPath } from "@tauri-apps/plugin-opener";
 
 type Row =
   | { type: "folder"; key: string }
@@ -1557,7 +1557,7 @@ export function FileBrowser({
                 className="bg-white text-black hover:bg-zinc-200"
                 onClick={() => {
                   const dir = downloadDone.dest.replace(/[\\/][^\\/]*$/, "");
-                  void openUrl(dir).catch(() =>
+                  void openPath(dir).catch(() =>
                     toast("error", "Gagal membuka folder.")
                   );
                   setDownloadDoneState(null);

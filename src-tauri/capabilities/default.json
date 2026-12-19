@@ -11,6 +11,7 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "opener:default",
+    "opener:allow-open-path",
     "fs:default",
     "fs:allow-read-text-file",
     "fs:allow-write-file"
