@@ -98,6 +98,13 @@ export function FileBrowser({
     resolve: (c: "overwrite" | "increment" | "cancel") => void;
   } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; row: Row } | null>(null);
+  // Dialog "unduhan selesai": path output + jumlah file (ZIP)
+  const [downloadDone, setDownloadDoneState] = useState<{
+    dest: string;
+    count?: number;
+  } | null>(null);
+  const setDownloadDone = (dest: string, count?: number) =>
+    setDownloadDoneState({ dest, count });
 
   const doUploadFromUrl = async (source: string) => {
     if (!source.trim()) return;
@@ -750,7 +757,7 @@ export function FileBrowser({
       setBusy("__dl__");
       try {
         await api.downloadTo(settings, keys[0], dest);
-        toast("success", "File diunduh.");
+        setDownloadDone(dest);
       } catch (e) {
         toast("error", String(e));
       } finally {
@@ -768,7 +775,7 @@ export function FileBrowser({
     setBusy("__dl__");
     try {
       const n = await api.downloadZip(settings, keys, dest);
-      toast("success", `ZIP dibuat (${n} file).`);
+      setDownloadDone(`${dest}`, n);
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -1502,6 +1509,53 @@ export function FileBrowser({
         >
           <DragGhostCard settings={settings} objKey={dragGhost.key} n={dragGhost.n} />
         </div>
+      )}
+
+      {/* Dialog: unduhan selesai */}
+      {downloadDone && (
+        <Dialog
+          open
+          onClose={() => setDownloadDoneState(null)}
+          title="Unduhan Selesai"
+          footer={
+            <>
+              <DialogButton
+                className="bg-[#27272a] text-zinc-300 hover:bg-[#3f3f46]"
+                onClick={() => setDownloadDoneState(null)}
+              >
+                Tutup
+              </DialogButton>
+              <DialogButton
+                className="bg-white text-black hover:bg-zinc-200"
+                onClick={() => {
+                  const dir = downloadDone.dest.replace(/[\\/][^\\/]*$/, "");
+                  void openUrl(dir).catch(() =>
+                    toast("error", "Gagal membuka folder.")
+                  );
+                  setDownloadDoneState(null);
+                }}
+              >
+                Buka Lokasi
+              </DialogButton>
+            </>
+          }
+        >
+          <div className="flex items-start gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-950">
+              <Download className="h-4 w-4 text-emerald-400" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-zinc-200">
+                {downloadDone.count
+                  ? `ZIP dibuat (${downloadDone.count} file).`
+                  : "File berhasil diunduh."}
+              </p>
+              <p className="mt-1 break-all text-[10px] text-zinc-500">
+                {downloadDone.dest}
+              </p>
+            </div>
+          </div>
+        </Dialog>
       )}
 
       {/* Dialog: conflict resolve */}
