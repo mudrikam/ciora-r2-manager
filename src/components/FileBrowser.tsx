@@ -778,6 +778,7 @@ export function FileBrowser({
         toast("error", String(e));
       } finally {
         setBusy(null);
+        setUploadProgress(null);
       }
       return;
     }
@@ -796,6 +797,7 @@ export function FileBrowser({
       toast("error", String(e));
     } finally {
       setBusy(null);
+      setUploadProgress(null);
     }
   };
 
