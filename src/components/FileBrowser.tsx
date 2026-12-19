@@ -239,8 +239,24 @@ export function FileBrowser({
         key: p.key,
       }));
     });
+    const und = listen<{
+      key: string;
+      uploaded: number;
+      total: number;
+      phase: string;
+    }>("download-progress", (e) => {
+      const p = e.payload;
+      // Download: uploaded = byte terkirim (file) / file ke-i (zip)
+      setUploadProgress({
+        done: p.uploaded,
+        total: p.total || 1,
+        phase: p.phase,
+        key: p.key,
+      });
+    });
     return () => {
       un.then((f) => f());
+      und.then((f) => f());
     };
   }, []);
 
@@ -1040,15 +1056,27 @@ export function FileBrowser({
                   : "bg-white"
               )}
               style={{
-                width: `${Math.round(
-                  ((uploadProgress.phase === "converting" ||
-                    uploadProgress.phase === "uploading" ||
-                    uploadProgress.phase === "uploaded"
-                    ? uploadProgress.done + 0.5
-                    : uploadProgress.done) /
-                    Math.max(uploadProgress.total, 1)) *
-                    100
-                )}%`,
+                width: `${
+                  uploadProgress.phase === "downloading" ||
+                  uploadProgress.phase === "zipping"
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          (uploadProgress.done /
+                            Math.max(uploadProgress.total, 1)) *
+                            100
+                        )
+                      )
+                    : Math.round(
+                        ((uploadProgress.phase === "converting" ||
+                          uploadProgress.phase === "uploading" ||
+                          uploadProgress.phase === "uploaded"
+                          ? uploadProgress.done + 0.5
+                          : uploadProgress.done) /
+                          Math.max(uploadProgress.total, 1)) *
+                          100
+                      )
+                }%`,
               }}
             />
           </div>
@@ -1919,6 +1947,10 @@ function phaseLabel(phase: string): string {
       return "Memeriksa konflik...";
     case "reading":
       return "Membaca file...";
+    case "downloading":
+      return "Mengunduh...";
+    case "zipping":
+      return "Membuat ZIP...";
     case "preparing":
       return "Menyiapkan...";
     case "converting":

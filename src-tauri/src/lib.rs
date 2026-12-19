@@ -152,8 +152,15 @@ async fn search_objects(
 }
 
 #[tauri::command]
-async fn download_to(s: Settings, key: String, dest: String) -> Result<(), String> {
-    r2::download_to(&s, &key, &dest).await.map_err(|e| e.to_string())
+async fn download_to(
+    s: Settings,
+    key: String,
+    dest: String,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    r2::download_to(&s, &key, &dest, &app)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -161,8 +168,11 @@ async fn download_zip(
     s: Settings,
     keys: Vec<String>,
     dest: String,
+    app: tauri::AppHandle,
 ) -> Result<u64, String> {
-    r2::download_zip(&s, &keys, &dest).await.map_err(|e| e.to_string())
+    r2::download_zip(&s, &keys, &dest, &app)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

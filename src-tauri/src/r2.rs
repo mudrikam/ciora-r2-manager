@@ -502,7 +502,12 @@ pub async fn rename_prefix(
     Ok(n)
 }
 
-pub async fn download_to(s: &Settings, key: &str, dest: &str) -> Result<(), String> {
+pub async fn download_to(
+    s: &Settings,
+    key: &str,
+    dest: &str,
+    app: &tauri::AppHandle,
+) -> Result<(), String> {
     let c = client(s)?;
     let obj = c
         .get_object()
@@ -511,14 +516,38 @@ pub async fn download_to(s: &Settings, key: &str, dest: &str) -> Result<(), Stri
         .send()
         .await
         .map_err(|e| friendly(&e))?;
+    let total = obj.content_length.unwrap_or(0).max(0) as u64;
     let mut reader = obj.body.into_async_read();
     let mut f = tokio::fs::File::create(dest)
         .await
         .map_err(|e| format!("Gagal membuat file tujuan: {e}"))?;
     use tokio::io::AsyncWriteExt;
-    tokio::io::copy(&mut reader, &mut f)
-        .await
-        .map_err(|e| format!("Gagal menulis: {e}"))?;
+    use tokio::io::AsyncReadExt;
+    let mut copied: u64 = 0;
+    let mut chunk = [0u8; 262144];
+    loop {
+        let n = reader
+            .read(&mut chunk)
+            .await
+            .map_err(|e| format!("Gagal membaca: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        f.write_all(&chunk[..n])
+            .await
+            .map_err(|e| format!("Gagal menulis: {e}"))?;
+        copied += n as u64;
+        use tauri::Emitter;
+        let _ = app.emit(
+            "download-progress",
+            ProgressEvent {
+                key: key.to_string(),
+                uploaded: copied,
+                total,
+                phase: "downloading".into(),
+            },
+        );
+    }
     f.flush()
         .await
         .map_err(|e| format!("Gagal flush: {e}"))?;
@@ -530,6 +559,7 @@ pub async fn download_zip(
     s: &Settings,
     keys: &[String],
     dest: &str,
+    app: &tauri::AppHandle,
 ) -> Result<u64, String> {
     let c = client(s)?;
     let mut all: Vec<String> = Vec::new();
@@ -544,7 +574,19 @@ pub async fn download_zip(
         return Err("Tidak ada file untuk diunduh.".into());
     }
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
-    for k in &all {
+    for (i, k) in all.iter().enumerate() {
+        {
+            use tauri::Emitter;
+            let _ = app.emit(
+                "download-progress",
+                ProgressEvent {
+                    key: k.clone(),
+                    uploaded: i as u64,
+                    total: all.len() as u64,
+                    phase: "downloading".into(),
+                },
+            );
+        }
         let obj = c
             .get_object()
             .bucket(s.bucket.trim())
@@ -562,6 +604,18 @@ pub async fn download_zip(
         entries.push((k.clone(), data));
     }
     let n = entries.len() as u64;
+    {
+        use tauri::Emitter;
+        let _ = app.emit(
+            "download-progress",
+            ProgressEvent {
+                key: String::new(),
+                uploaded: 0,
+                total: 1,
+                phase: "zipping".into(),
+            },
+        );
+    }
     let dest_owned = dest.to_string();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let cur = std::io::Cursor::new(Vec::new());
