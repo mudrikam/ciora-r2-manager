@@ -152,6 +152,20 @@ async fn search_objects(
 }
 
 #[tauri::command]
+async fn download_to(s: Settings, key: String, dest: String) -> Result<(), String> {
+    r2::download_to(&s, &key, &dest).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn download_zip(
+    s: Settings,
+    keys: Vec<String>,
+    dest: String,
+) -> Result<u64, String> {
+    r2::download_zip(&s, &keys, &dest).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn expand_paths(paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
     // Walk folder bisa besar: jalankan di thread pool, jangan block UI
     tokio::task::spawn_blocking(move || r2::expand_paths(&paths, &prefix))
@@ -201,6 +215,8 @@ pub fn run() {
             list_dir,
             search_objects,
             head_object,
+            download_to,
+            download_zip,
             prefix_stats,
             upload_files,
             create_folder,

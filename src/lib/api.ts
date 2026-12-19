@@ -81,6 +81,10 @@ export const api = {
     rinvoke<void>("update_metadata", { s, key, contentType, cacheControl }),
   getObjectData: (s: Settings, key: string) =>
     rinvoke<string>("get_object_data", { s, key }),
+  downloadTo: (s: Settings, key: string, dest: string) =>
+    rinvoke<void>("download_to", { s, key, dest }),
+  downloadZip: (s: Settings, keys: string[], dest: string) =>
+    rinvoke<number>("download_zip", { s, keys, dest }),
   uploadFromUrl: (s: Settings, source: string, name?: string, prefix = "") =>
     rinvoke<string>("upload_from_url", { s, source, name, prefix }),
   // Raw IPC: byte mentah, tanpa base64/JSON (cepat untuk file besar)

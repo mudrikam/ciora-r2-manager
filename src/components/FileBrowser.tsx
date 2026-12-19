@@ -34,7 +34,7 @@ import {
   Search,
   Upload,
 } from "lucide-react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -742,6 +742,40 @@ export function FileBrowser({
   // dragKeysRef / dropTargetKey / beginPotentialDrag / moveKeys dipakai
   // lintas handler pointer dan dialog pindahkan.
 
+  const askDownload = async (keys: string[]) => {
+    const hasFolder = keys.some((k) => k.endsWith("/"));
+    if (keys.length === 1 && !hasFolder) {
+      const dest = await save({ defaultPath: baseName(keys[0]) });
+      if (!dest) return;
+      setBusy("__dl__");
+      try {
+        await api.downloadTo(settings, keys[0], dest);
+        toast("success", "File diunduh.");
+      } catch (e) {
+        toast("error", String(e));
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+    const dest = await save({
+      defaultPath: hasFolder && keys.length === 1
+        ? `${baseName(keys[0]).replace(/\/+$/, "")}.zip`
+        : `r2-download-${new Date().toISOString().slice(0, 10)}.zip`,
+      filters: [{ name: "ZIP", extensions: ["zip"] }],
+    });
+    if (!dest) return;
+    setBusy("__dl__");
+    try {
+      const n = await api.downloadZip(settings, keys, dest);
+      toast("success", `ZIP dibuat (${n} file).`);
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const askDelete = async (row: Row) => {
     setSelected(row);
     if (row.type === "folder") {
@@ -1187,6 +1221,14 @@ export function FileBrowser({
                 <FileText className="h-4 w-4" />
                 Salin Markdown
               </Button>
+              <Button
+                variant="ghost"
+                onClick={() => void askDownload(Array.from(selectedKeys))}
+                disabled={busy === "__dl__"}
+                title="Download"
+              >
+                <Download className="h-4 w-4" />
+              </Button>
               <span className="h-4 w-px bg-zinc-700" />
             </>
           ) : (
@@ -1202,6 +1244,15 @@ export function FileBrowser({
               <Button variant="ghost" onClick={copyMdSelection}>
                 <FileText className="h-4 w-4" />
                 Salin Markdown
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => void askDownload(Array.from(selectedKeys))}
+                disabled={busy === "__dl__"}
+                title="Download ZIP"
+              >
+                <Download className="h-4 w-4" />
+                ZIP
               </Button>
               <span className="h-4 w-px bg-zinc-700" />
             </>
@@ -1375,6 +1426,11 @@ export function FileBrowser({
                 action: copyMdSelection,
               });
               items.push({
+                label: `Download ZIP (${n})`,
+                icon: <Download className="h-3.5 w-3.5" />,
+                action: () => void askDownload(Array.from(selectedKeys)),
+              });
+              items.push({
                 label: `Pindahkan (${n})`,
                 icon: <FolderInput className="h-3.5 w-3.5" />,
                 action: () =>
@@ -1397,6 +1453,11 @@ export function FileBrowser({
               } else {
                 items.push({ label: "Buka Folder", icon: <FolderOpen className="h-3.5 w-3.5" />, action: () => setPrefix(row.key) });
               }
+              items.push({
+                label: "Download",
+                icon: <Download className="h-3.5 w-3.5" />,
+                action: () => void askDownload([row.key]),
+              });
               items.push({
                 label: "Pindahkan",
                 icon: <FolderInput className="h-3.5 w-3.5" />,

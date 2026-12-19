@@ -502,6 +502,87 @@ pub async fn rename_prefix(
     Ok(n)
 }
 
+pub async fn download_to(s: &Settings, key: &str, dest: &str) -> Result<(), String> {
+    let c = client(s)?;
+    let obj = c
+        .get_object()
+        .bucket(s.bucket.trim())
+        .key(key)
+        .send()
+        .await
+        .map_err(|e| friendly(&e))?;
+    let mut reader = obj.body.into_async_read();
+    let mut f = tokio::fs::File::create(dest)
+        .await
+        .map_err(|e| format!("Gagal membuat file tujuan: {e}"))?;
+    use tokio::io::AsyncWriteExt;
+    tokio::io::copy(&mut reader, &mut f)
+        .await
+        .map_err(|e| format!("Gagal menulis: {e}"))?;
+    f.flush()
+        .await
+        .map_err(|e| format!("Gagal flush: {e}"))?;
+    Ok(())
+}
+
+// Unduh banyak key (folder direkursi) sebagai satu file ZIP di disk.
+pub async fn download_zip(
+    s: &Settings,
+    keys: &[String],
+    dest: &str,
+) -> Result<u64, String> {
+    let c = client(s)?;
+    let mut all: Vec<String> = Vec::new();
+    for k in keys {
+        if k.ends_with('/') {
+            all.extend(iter_keys(&c, s.bucket.trim(), k).await?);
+        } else {
+            all.push(k.clone());
+        }
+    }
+    if all.is_empty() {
+        return Err("Tidak ada file untuk diunduh.".into());
+    }
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for k in &all {
+        let obj = c
+            .get_object()
+            .bucket(s.bucket.trim())
+            .key(k)
+            .send()
+            .await
+            .map_err(|e| friendly(&e))?;
+        let data = obj
+            .body
+            .collect()
+            .await
+            .map_err(|e| e.to_string())?
+            .into_bytes()
+            .to_vec();
+        entries.push((k.clone(), data));
+    }
+    let n = entries.len() as u64;
+    let dest_owned = dest.to_string();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let cur = std::io::Cursor::new(Vec::new());
+        let mut z = zip::ZipWriter::new(cur);
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (k, data) in &entries {
+            z.start_file(k.as_str(), opts).map_err(|e| e.to_string())?;
+            use std::io::Write;
+            z.write_all(data).map_err(|e| e.to_string())?;
+        }
+        let zbuf = z.finish().map_err(|e| e.to_string())?;
+        std::fs::write(&dest_owned, zbuf.get_ref())
+            .map_err(|e| format!("Gagal menulis ZIP: {e}"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(n)
+}
+
 pub async fn update_metadata(
     s: &Settings,
     key: &str,
