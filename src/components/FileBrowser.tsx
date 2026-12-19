@@ -1558,10 +1558,9 @@ export function FileBrowser({
               <DialogButton
                 className="bg-white text-black hover:bg-zinc-200"
                 onClick={() => {
-                  const dir = downloadDone.dest.replace(/[\\/][^\\/]*$/, "");
-                  void openPath(dir).catch(() =>
-                    toast("error", "Gagal membuka folder.")
-                  );
+                  void api
+                    .openReveal(downloadDone.dest)
+                    .catch(() => toast("error", "Gagal membuka folder."));
                   setDownloadDoneState(null);
                 }}
               >

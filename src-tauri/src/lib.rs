@@ -152,6 +152,16 @@ async fn search_objects(
 }
 
 #[tauri::command]
+fn open_reveal(path: String) -> Result<(), String> {
+    // Explorer + /select: buka folder dan highlight itemnya
+    std::process::Command::new("explorer")
+        .arg(format!("/select,{path}"))
+        .spawn()
+        .map_err(|e| format!("Gagal membuka Explorer: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn download_to(
     s: Settings,
     key: String,
@@ -227,6 +237,7 @@ pub fn run() {
             head_object,
             download_to,
             download_zip,
+            open_reveal,
             prefix_stats,
             upload_files,
             create_folder,

@@ -85,6 +85,7 @@ export const api = {
     rinvoke<void>("download_to", { s, key, dest }),
   downloadZip: (s: Settings, keys: string[], dest: string) =>
     rinvoke<number>("download_zip", { s, keys, dest }),
+  openReveal: (path: string) => rinvoke<void>("open_reveal", { path }),
   uploadFromUrl: (s: Settings, source: string, name?: string, prefix = "") =>
     rinvoke<string>("upload_from_url", { s, source, name, prefix }),
   // Raw IPC: byte mentah, tanpa base64/JSON (cepat untuk file besar)
