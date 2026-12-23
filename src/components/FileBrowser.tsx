@@ -376,17 +376,18 @@ export function FileBrowser({
     }
     setSelected(row);
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
-      // Click = select saja (pola Explorer). Masuk folder: double-click
-      // atau Enter. Ini yang membuat rename/hapus folder bisa dijangkau.
-      if (row.type === "folder") {
-        cancelPanelSelect();
-        panelSelectTimer.current = window.setTimeout(() => {
-          panelSelectTimer.current = null;
-          onSelect({ type: "folder", key: row.key });
-        }, 250);
-      } else {
-        onSelect({ type: "file", key: row.key });
-      }
+      // Click = select saja (pola Explorer). onSelect di-debounce 250ms
+      // untuk SEMUA item: double-click (open folder / preview image)
+      // membatalkan swap panel sehingga tidak pernah flash.
+      cancelPanelSelect();
+      panelSelectTimer.current = window.setTimeout(() => {
+        panelSelectTimer.current = null;
+        onSelect(
+          row.type === "folder"
+            ? { type: "folder", key: row.key }
+            : { type: "file", key: row.key }
+        );
+      }, 250);
     }
   };
 
@@ -1202,8 +1203,8 @@ export function FileBrowser({
                   onClick={(e) => handleSelect(row, i, e)}
                   onContextMenu={(e) => openCtxMenu(row, e)}
                   onDoubleClick={() => {
+                    cancelPanelSelect();
                     if (isFolder) {
-                      cancelPanelSelect();
                       setPrefix(key);
                     } else if (isImage(name)) setPreviewKey(key);
                   }}
@@ -1251,8 +1252,8 @@ export function FileBrowser({
                 onClick={(e) => handleSelect(row, i, e)}
                 onContextMenu={(e) => openCtxMenu(row, e)}
                 onDoubleClick={() => {
+                  cancelPanelSelect();
                   if (isFolder) {
-                    cancelPanelSelect();
                     setPrefix(key);
                   } else if (isImage(name)) {
                     setPreviewKey(key);

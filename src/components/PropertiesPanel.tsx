@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Spinner } from "@/components/ui";
 import { Dialog, DialogButton } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
@@ -121,7 +121,13 @@ export function PropertiesPanel({
     }
   };
 
+  const lastFetchedRef = useRef<string | null>(null);
   useEffect(() => {
+    // Key sama = tidak re-fetch (klik ulang / re-select item yang sama
+    // tidak memicu reload panel)
+    const identity = target ? `${target.type}:${target.key}` : null;
+    if (identity !== null && identity === lastFetchedRef.current) return;
+    lastFetchedRef.current = identity;
     setNotFound(null);
     setHead(null);
     setStats(null);
