@@ -1,6 +1,6 @@
 [package]
 name = "ciora-r2-manager"
-version = "0.7.0"
+version = "0.8.0"
 description = "Desktop GUI untuk mengelola file & folder di Cloudflare R2"
 authors = ["Kyu"]
 license = "MIT"
