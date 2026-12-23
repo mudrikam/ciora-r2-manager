@@ -7,7 +7,7 @@ import { api, type DirListing, type FileEntry } from "@/lib/api";
 import { setRetryStatusListener } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 import { baseName, cn, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, parentPrefix as parentPrefixOf, setUiPref, uiPref } from "@/lib/utils";
-import { getCachedDir, setCachedDir, invalidateAll, thumbCache } from "@/lib/cache";
+import { getCachedDir, setCachedDir, invalidateAll, invalidateThumb, invalidateThumbPrefix, thumbCache } from "@/lib/cache";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -112,6 +112,7 @@ export function FileBrowser({
     try {
       const key = await api.uploadFromUrl(settings, source.trim(), undefined, prefixRef.current);
       toast("success", `Terupload: ${key}`);
+      invalidateThumb([key]);
       setUrlDialog(false);
       setUrlInput("");
       await refreshAfterMutation(prefixRef.current);
@@ -463,6 +464,7 @@ export function FileBrowser({
 
       setUploadProgress({ done: 0, total: items.length, phase: "preparing", key: "" });
       await api.uploadFiles(settings, items);
+      invalidateThumb(items.map((it) => it.key));
       toast("success", `${items.length} file terupload.`);
       await refreshAfterMutation(prefixRef.current);
     } catch (e) {
@@ -604,8 +606,10 @@ export function FileBrowser({
       if (row.type === "folder") {
         const n = await api.deletePrefix(settings, row.key);
         toast("success", `Folder dihapus (${n} objek).`);
+        invalidateThumbPrefix(row.key);
       } else {
         await api.deleteKeys(settings, [row.key]);
+        invalidateThumb([row.key]);
         toast("success", "File dihapus.");
       }
       if (selected?.key === row.key) clearSelection();
@@ -624,8 +628,13 @@ export function FileBrowser({
     setBusy("__batch__");
     try {
       for (const k of keys) {
-        if (k.endsWith("/")) await api.deletePrefix(settings, k);
-        else await api.deleteKeys(settings, [k]);
+        if (k.endsWith("/")) {
+          await api.deletePrefix(settings, k);
+          invalidateThumbPrefix(k);
+        } else {
+          await api.deleteKeys(settings, [k]);
+          invalidateThumb([k]);
+        }
       }
       toast("success", `${keys.length} item dihapus.`);
       setConfirm(null);
@@ -687,10 +696,15 @@ export function FileBrowser({
     );
     for (const k of movable) {
       const name = baseName(k);
+      const dst = k.endsWith("/")
+        ? `${dstPrefix}${name}/`
+        : `${dstPrefix}${name}`;
       if (k.endsWith("/")) {
-        await api.renamePrefix(settings, k, `${dstPrefix}${name}/`);
+        await api.renamePrefix(settings, k, dst);
+        invalidateThumbPrefix(k);
       } else {
-        await api.renameObject(settings, k, `${dstPrefix}${name}`);
+        await api.renameObject(settings, k, dst);
+        invalidateThumb([k, dst]);
       }
     }
     return movable.length;
@@ -854,9 +868,11 @@ export function FileBrowser({
     try {
       if (row2.type === "folder") {
         await api.renamePrefix(settings, row2.key, newKey);
+        invalidateThumbPrefix(row2.key);
         toast("success", "Folder direname.");
       } else {
         await api.renameObject(settings, row2.key, newKey);
+        invalidateThumb([row2.key, newKey]);
         toast("success", "File direname.");
       }
       setConfirm(null);

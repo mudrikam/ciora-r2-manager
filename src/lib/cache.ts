@@ -10,12 +10,11 @@ const DIR_TTL_MS = 60_000;
 const dirCache = new Map<string, { data: DirListing; ts: number }>();
 export const thumbCache = new Map<string, string>();
 
-// History panel (scan bucket penuh = mahal): cache 60s, di-clear saat mutasi
+// History panel (scan bucket penuh = mahal): persist tanpa TTL,
+// di-clear hanya saat mutasi (invalidateAll).
 let historyCache: { data: import("./api").FileEntry[]; ts: number } | null = null;
 export function getHistoryCache() {
-  if (historyCache && Date.now() - historyCache.ts < DIR_TTL_MS) return historyCache.data;
-  if (historyCache) historyCache = null;
-  return null;
+  return historyCache ? historyCache.data : null;
 }
 export function setHistoryCache(data: import("./api").FileEntry[]) {
   historyCache = { data, ts: Date.now() };
@@ -33,8 +32,21 @@ export function setCachedDir(prefix: string, data: DirListing) {
 }
 
 // Panggil setelah setiap operasi yang mengubah isi bucket.
+// Thumb TIDAK di-clear massal (ratusan gambar = berat); clear per-key
+// lewat invalidateThumb agar thumbnail lama tidak stale.
 export function invalidateAll() {
   dirCache.clear();
-  thumbCache.clear();
   historyCache = null;
+}
+
+export function invalidateThumb(keys: string[]) {
+  for (const k of keys) {
+    thumbCache.delete(k);
+  }
+}
+
+export function invalidateThumbPrefix(prefix: string) {
+  for (const k of Array.from(thumbCache.keys())) {
+    if (k.startsWith(prefix)) thumbCache.delete(k);
+  }
 }
