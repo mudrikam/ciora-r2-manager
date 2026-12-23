@@ -1,6 +1,6 @@
 {
   "name": "ciora-r2-manager",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Desktop GUI (Tauri v2) untuk mengelola file & folder di Cloudflare R2",
   "private": true,
   "type": "module",
