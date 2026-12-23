@@ -29,8 +29,9 @@ function retryBegin() {
 }
 
 function retryEnd(success: boolean) {
-  activeRetries = Math.max(0, activeRetries - 1);
-  if (success || activeRetries === 0) onRetryStatus?.(success ? null : null);
+  if (activeRetries === 0) return;
+  activeRetries--;
+  if (success || activeRetries === 0) onRetryStatus?.(null);
 }
 
 async function rinvoke<T>(
@@ -38,10 +39,11 @@ async function rinvoke<T>(
   args?: InvokeArgs,
   options?: InvokeOptions
 ): Promise<T> {
+  let began = false;
   for (let attempt = 0; ; attempt++) {
     try {
       const r = await invoke<T>(cmd, args, options);
-      if (activeRetries > 0) retryEnd(true);
+      if (began) retryEnd(true);
       return r;
     } catch (e) {
       const msg = String(e);
@@ -49,10 +51,13 @@ async function rinvoke<T>(
         attempt >= RETRY_DELAYS_MS.length ||
         NO_RETRY.some((k) => msg.includes(k))
       ) {
-        if (activeRetries > 0) retryEnd(false);
+        if (began) retryEnd(false);
         throw e;
       }
-      retryBegin();
+      if (!began) {
+        began = true;
+        retryBegin();
+      }
       await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
     }
   }
@@ -68,6 +73,8 @@ export const api = {
     rinvoke<FileEntry[]>("search_objects", { s, prefix, query, limit }),
   headObject: (s: Settings, key: string) =>
     rinvoke<ObjectHead>("head_object", { s, key }),
+  existingKeys: (s: Settings, keys: string[]) =>
+    rinvoke<string[]>("existing_keys", { s, keys }),
   prefixStats: (s: Settings, prefix: string) =>
     rinvoke<PrefixStats>("prefix_stats", { s, prefix }),
   uploadFiles: (s: Settings, items: UploadItem[]) =>

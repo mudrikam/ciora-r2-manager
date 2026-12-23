@@ -404,16 +404,11 @@ export function FileBrowser({
       const items = await api.expandPaths(settings, paths, prefixRef.current);
       setUploadProgress({ done: 0, total: items.length, phase: "checking", key: "" });
 
-      // Conflict check: cek tiap key sudah ada?
-      const conflicts: string[] = [];
-      for (const it of items) {
-        try {
-          await api.headObject(settings, it.key);
-          conflicts.push(it.key);
-        } catch {
-          // tidak ada = bebas
-        }
-      }
+      // Conflict check: 1 list call per folder unik (bukan head per file)
+      const conflicts = await api.existingKeys(
+        settings,
+        items.map((it) => it.key)
+      );
 
       // Resolve conflicts via dialog (jika ada)
       if (conflicts.length > 0) {
