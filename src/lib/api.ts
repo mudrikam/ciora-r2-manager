@@ -2,8 +2,10 @@ import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/cor
 import type { Settings } from "./types";
 
 // Auto-reconnect: retry operasi yang gagal karena jaringan (bukan error
-// kredensial/permission). Status dipancarkan ke status bar.
+// kredensial/permission). Status dipancarkan ke status bar dengan refcount
+// agar stabil saat banyak call paralel.
 let onRetryStatus: ((msg: string | null) => void) | null = null;
+let activeRetries = 0;
 export function setRetryStatusListener(fn: (msg: string | null) => void) {
   onRetryStatus = fn;
 }
@@ -21,6 +23,16 @@ const NO_RETRY = [
 
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
 
+function retryBegin() {
+  activeRetries++;
+  onRetryStatus?.("Menyambung ulang...");
+}
+
+function retryEnd(success: boolean) {
+  activeRetries = Math.max(0, activeRetries - 1);
+  if (success || activeRetries === 0) onRetryStatus?.(success ? null : null);
+}
+
 async function rinvoke<T>(
   cmd: string,
   args?: InvokeArgs,
@@ -29,7 +41,7 @@ async function rinvoke<T>(
   for (let attempt = 0; ; attempt++) {
     try {
       const r = await invoke<T>(cmd, args, options);
-      onRetryStatus?.(null);
+      if (activeRetries > 0) retryEnd(true);
       return r;
     } catch (e) {
       const msg = String(e);
@@ -37,12 +49,10 @@ async function rinvoke<T>(
         attempt >= RETRY_DELAYS_MS.length ||
         NO_RETRY.some((k) => msg.includes(k))
       ) {
-        onRetryStatus?.(null);
+        if (activeRetries > 0) retryEnd(false);
         throw e;
       }
-      onRetryStatus?.(
-        `Menyambung ulang... (${attempt + 1}/${RETRY_DELAYS_MS.length})`
-      );
+      retryBegin();
       await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
     }
   }
@@ -80,7 +90,8 @@ export const api = {
   ) =>
     rinvoke<void>("update_metadata", { s, key, contentType, cacheControl }),
   getObjectData: (s: Settings, key: string) =>
-    rinvoke<string>("get_object_data", { s, key }),
+    // Thumbnail background: tanpa retry, fail silent (tidak spam status)
+    invoke<string>("get_object_data", { s, key }) as Promise<string>,
   downloadTo: (s: Settings, key: string, dest: string) =>
     rinvoke<void>("download_to", { s, key, dest }),
   downloadZip: (s: Settings, keys: string[], dest: string) =>
