@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { api, type FileEntry, type ObjectHead, type PrefixStats } from "@/lib/api";
 import { IconFor } from "@/components/icons";
 import type { Settings } from "@/lib/types";
-import { baseName, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, parentPrefix } from "@/lib/utils";
+import { baseName, cn, DEFAULT_URL_TEMPLATE, fmtEpoch, formatUrl, formatUrlMd, humanSize, parentPrefix } from "@/lib/utils";
 import { thumbCache, getHistoryCache, setHistoryCache } from "@/lib/cache";
 import { Copy, ExternalLink, Eye, FileText, FolderOpen, KeyRound, Link, Pencil, Search, Trash2, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -142,14 +142,12 @@ export function PropertiesPanel({
     })();
   }, [settings, target]);
 
-  if (!target) {
-    return <HistoryView settings={settings} />;
-  }
-
+  // Anti-blink: HistoryView TETAP MOUNTED selamanya, hanya di-hide saat
+  // ada target. Klik select/open tidak pernah unmount ulang panel.
   const url = formatUrl(
     settings.urlFormat || DEFAULT_URL_TEMPLATE,
     settings.publicBaseUrl,
-    target.key
+    target?.key ?? ""
   );
 
   const copy = (text: string, label: string) => {
@@ -160,19 +158,24 @@ export function PropertiesPanel({
   };
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-y-auto p-4 text-sm">
-      {loading && (
-        <div className="flex items-center gap-2 text-xs text-zinc-500">
-          <Spinner className="h-3.5 w-3.5" /> Memuat...
-        </div>
-      )}
+    <div className="relative flex h-full flex-col text-sm">
+      <div className={cn("min-h-0 flex-1", target ? "hidden" : "")}>
+        <HistoryView settings={settings} />
+      </div>
+      {target && (
+        <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4">
+          {loading && (
+            <div className="flex items-center gap-2 text-xs text-zinc-500">
+              <Spinner className="h-3.5 w-3.5" /> Memuat...
+            </div>
+          )}
 
-      {notFound && (
-        <div className="flex flex-col gap-1 rounded-xl bg-[#18181b] p-3">
-          <span className="text-xs text-zinc-400">Objek tidak dapat dimuat:</span>
-          <span className="break-all text-[10px] text-zinc-500">{notFound}</span>
-        </div>
-      )}
+          {notFound && (
+            <div className="flex flex-col gap-1 rounded-xl bg-[#18181b] p-3">
+              <span className="text-xs text-zinc-400">Objek tidak dapat dimuat:</span>
+              <span className="break-all text-[10px] text-zinc-500">{notFound}</span>
+            </div>
+          )}
 
       {target.type === "file" && head && (
         <>
@@ -323,6 +326,8 @@ export function PropertiesPanel({
           <Field label="Jumlah objek" value={String(stats.count)} />
           <Field label="Total ukuran" value={humanSize(stats.totalSize)} />
         </>
+      )}
+        </div>
       )}
 
       {/* Dialog rename */}
