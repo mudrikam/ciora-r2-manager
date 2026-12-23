@@ -237,7 +237,6 @@ pub fn run() {
             list_dir,
             search_objects,
             head_object,
-            existing_keys,
             download_to,
             download_zip,
             open_reveal,
