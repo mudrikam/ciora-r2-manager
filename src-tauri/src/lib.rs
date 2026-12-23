@@ -162,11 +162,6 @@ fn open_reveal(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn existing_keys(s: Settings, keys: Vec<String>) -> Result<Vec<String>, String> {
-    r2::existing_keys(&s, &keys).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 async fn download_to(
     s: Settings,
     key: String,

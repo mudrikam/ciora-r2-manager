@@ -73,8 +73,6 @@ export const api = {
     rinvoke<FileEntry[]>("search_objects", { s, prefix, query, limit }),
   headObject: (s: Settings, key: string) =>
     rinvoke<ObjectHead>("head_object", { s, key }),
-  existingKeys: (s: Settings, keys: string[]) =>
-    rinvoke<string[]>("existing_keys", { s, keys }),
   prefixStats: (s: Settings, prefix: string) =>
     rinvoke<PrefixStats>("prefix_stats", { s, prefix }),
   uploadFiles: (s: Settings, items: UploadItem[]) =>

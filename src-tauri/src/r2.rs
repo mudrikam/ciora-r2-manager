@@ -527,47 +527,6 @@ pub async fn rename_prefix(
     Ok(n)
 }
 
-// Cek keberadaan banyak key sekaligus: group per folder, 1 list per folder.
-// Return hanya key yang ADA di bucket.
-pub async fn existing_keys(s: &Settings, keys: &[String]) -> Result<Vec<String>, String> {
-    let c = client(s)?;
-    let mut per_dir: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
-    for k in keys {
-        let dir = match k.rfind('/') {
-            Some(i) => k[..=i].to_string(),
-            None => String::new(),
-        };
-        per_dir.entry(dir).or_default().push(k.clone());
-    }
-    let mut present: Vec<String> = Vec::new();
-    for (dir, want) in per_dir {
-        let mut listed = std::collections::HashSet::new();
-        let mut tok: Option<String> = None;
-        loop {
-            let mut req = c.list_objects_v2().bucket(s.bucket.trim()).prefix(&dir);
-            if let Some(t) = tok.clone() {
-                req = req.continuation_token(t);
-            }
-            let res = req.send().await.map_err(|e| friendly(&e))?;
-            for o in res.contents() {
-                if let Some(k) = o.key() {
-                    listed.insert(k.to_string());
-                }
-            }
-            tok = res.next_continuation_token().map(|t| t.to_string());
-            if tok.is_none() {
-                break;
-            }
-        }
-        for k in want {
-            if listed.contains(&k) {
-                present.push(k);
-            }
-        }
-    }
-    Ok(present)
-}
-
 pub async fn download_to(
     s: &Settings,
     key: &str,

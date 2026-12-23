@@ -404,10 +404,27 @@ export function FileBrowser({
       const items = await api.expandPaths(settings, paths, prefixRef.current);
       setUploadProgress({ done: 0, total: items.length, phase: "checking", key: "" });
 
-      // Conflict check: 1 list call per folder unik (bukan head per file)
-      const conflicts = await api.existingKeys(
-        settings,
-        items.map((it) => it.key)
+      // Conflict check dari cache listing per folder (paralel, 0 request
+      // bila folder sudah pernah dibuka). Stale maksimal 60s masih ok:
+      // pilihan Overwrite tetap valid, kasus Increment tabrakan jarang.
+      const perDir = new Map<string, string[]>();
+      for (const it of items) {
+        const dir = it.key.includes("/")
+          ? it.key.slice(0, it.key.lastIndexOf("/") + 1)
+          : "";
+        perDir.set(dir, [...(perDir.get(dir) ?? []), it.key]);
+      }
+      const conflicts: string[] = [];
+      await Promise.all(
+        Array.from(perDir.entries()).map(async ([dir, keys]) => {
+          try {
+            const listing = await api.listDir(settings, dir);
+            const set = new Set(listing.files.map((f) => f.key));
+            for (const k of keys) if (set.has(k)) conflicts.push(k);
+          } catch {
+            // folder gagal di-list: anggap bebas (upload overwrite jika ada)
+          }
+        })
       );
 
       // Resolve conflicts via dialog (jika ada)
