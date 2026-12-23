@@ -186,9 +186,11 @@ async fn download_zip(
 }
 
 #[tauri::command]
-async fn expand_paths(paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
-    // Walk folder bisa besar: jalankan di thread pool, jangan block UI
-    tokio::task::spawn_blocking(move || r2::expand_paths(&paths, &prefix))
+async fn expand_paths(s: Settings, paths: Vec<String>, prefix: String) -> Vec<r2::UploadItem> {
+    // Walk folder bisa besar: jalankan di thread pool, jangan block UI.
+    // Prefix dihitung di sini agar auto date folder berlaku.
+    let eff = r2::dated_prefix(&s, &prefix);
+    tokio::task::spawn_blocking(move || r2::expand_paths(&paths, &eff))
         .await
         .unwrap_or_default()
 }

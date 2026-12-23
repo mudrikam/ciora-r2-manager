@@ -118,6 +118,31 @@ fn fmt_time(t: &aws_smithy_types::DateTime) -> Option<String> {
     Some(t.secs().to_string())
 }
 
+use time::OffsetDateTime;
+
+// Auto date folder per mode: year=YYYY/, month=YYYY/MM/, day=YYYY/MM/DD/
+pub fn dated_prefix(s: &Settings, prefix: &str) -> String {
+    let now = OffsetDateTime::now_local()
+        .unwrap_or_else(|_| OffsetDateTime::now_utc());
+    match s.auto_date_mode.as_str() {
+        "year" => format!("{}{:04}/", prefix, now.year()),
+        "month" => format!(
+            "{}{:04}/{:02}/",
+            prefix,
+            now.year(),
+            u8::from(now.month())
+        ),
+        "day" => format!(
+            "{}{:04}/{:02}/{:02}/",
+            prefix,
+            now.year(),
+            u8::from(now.month()),
+            now.day()
+        ),
+        _ => prefix.to_string(),
+    }
+}
+
 pub async fn test(s: &Settings) -> Result<(), String> {
     let c = client(s)?;
     c.head_bucket()

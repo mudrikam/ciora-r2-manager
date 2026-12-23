@@ -110,6 +110,7 @@ pub async fn upload_bytes_inner(
     if bytes.is_empty() {
         return Err("Data kosong, tidak ada yang diupload.".into());
     }
+    let prefix = crate::r2::dated_prefix(s, prefix);
 
     // Apply convert/scale untuk image
     let do_convert = s.auto_convert != crate::settings::ConvertFormat::Off;

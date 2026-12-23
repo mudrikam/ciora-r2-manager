@@ -3,7 +3,7 @@ import { Button, Input, Label, Spinner } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { DEFAULT_URL_TEMPLATE, formatUrl } from "@/lib/utils";
-import { defaultSettings, CONVERT_OPTIONS, SCALE_OPTIONS, type ConvertFormat, type Settings } from "@/lib/types";
+import { defaultSettings, CONVERT_OPTIONS, SCALE_OPTIONS, DATE_MODE_OPTIONS, type ConvertFormat, type Settings } from "@/lib/types";
 import {
   ArrowLeft,
   Check,
@@ -13,6 +13,7 @@ import {
   EyeOff,
   ImageIcon,
   Maximize2,
+  CalendarDays,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -113,6 +114,15 @@ export function SettingsView({
         ? (convRaw as ConvertFormat)
         : "off";
       const scaleRaw = Number(data.autoScale ?? data.auto_scale ?? 1);
+      const dateRaw = String(
+        data.autoDateMode ?? data.auto_date_mode ?? ""
+      ).toLowerCase();
+      // Migrasi legacy: bool auto_date_path -> mode "day"
+      const dateMode = DATE_MODE_OPTIONS.some((o) => o.value === dateRaw)
+        ? (dateRaw as Settings["autoDateMode"])
+        : data.autoDatePath === true || data.auto_date_path === true
+          ? "day"
+          : "off";
       const next: Settings = {
         accountId: String(data.accountId ?? data.account_id ?? ""),
         accessKeyId: String(data.accessKeyId ?? data.access_key_id ?? ""),
@@ -126,6 +136,7 @@ export function SettingsView({
         urlFormat: String(data.urlFormat ?? data.url_format ?? DEFAULT_URL_TEMPLATE) || DEFAULT_URL_TEMPLATE,
         autoConvert: conv,
         autoScale: Number.isFinite(scaleRaw) && scaleRaw > 0 ? scaleRaw : 1,
+        autoDateMode: dateMode,
       };
       // Auto-save + langsung terhubung: tujuan import = setup cepat,
       // tidak perlu klik Save manual.
@@ -348,6 +359,35 @@ export function SettingsView({
               {s.autoScale !== 1 ? `dan di-scale ${s.autoScale}x` : ""}. Ekstensi file di R2 menyesuaikan hasil.
             </p>
           ) : null}
+        </div>
+
+        {/* Auto Date Folder */}
+        <div className="flex flex-col gap-3 rounded-xl bg-[#18181b] p-5">
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-400">
+            <CalendarDays className="h-3.5 w-3.5" />
+            Auto Date Folder (saat upload)
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {DATE_MODE_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                onClick={() => setS({ ...s, autoDateMode: o.value })}
+                className={
+                  "h-7 rounded-full px-3 text-xs font-medium transition-colors " +
+                  (s.autoDateMode === o.value
+                    ? "bg-white text-black"
+                    : "bg-[#27272a] text-zinc-400 hover:bg-[#3f3f46] hover:text-zinc-200")
+                }
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[10px] text-zinc-500">
+            {s.autoDateMode === "off"
+              ? "Upload masuk langsung ke folder aktif."
+              : `Upload baru otomatis masuk ke subfolder tanggal: ${DATE_MODE_OPTIONS.find((o) => o.value === s.autoDateMode)?.hint} (di bawah folder aktif). Tanggal dari jam lokal PC.`}
+          </p>
         </div>
 
         {status && (

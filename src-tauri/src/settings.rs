@@ -55,6 +55,7 @@ pub struct Settings {
     pub url_format: String,
     pub auto_convert: ConvertFormat,
     pub auto_scale: f64,
+    pub auto_date_mode: String,
 }
 
 impl Default for Settings {
@@ -70,6 +71,7 @@ impl Default for Settings {
             url_format: "{base}/{urlkey}".into(),
             auto_convert: ConvertFormat::Off,
             auto_scale: 1.0,
+            auto_date_mode: "off".into(),
         }
     }
 }
@@ -141,6 +143,22 @@ pub fn load() -> Result<Settings, String> {
             s.auto_convert = ConvertFormat::from_str_loose(&get("auto_convert"));
             let sc = get("auto_scale").parse::<f64>().unwrap_or(1.0);
             s.auto_scale = if sc > 0.0 { sc } else { 1.0 };
+            s.auto_date_mode = {
+                // Migrasi: bool auto_date_path lama -> mode "day"
+                let legacy = parsed
+                    .get("auto_date_path")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let m = parsed
+                    .get("auto_date_mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                match m {
+                    "year" | "month" | "day" => m.to_string(),
+                    _ if legacy => "day".into(),
+                    _ => "off".into(),
+                }
+            };
         }
     }
     s.secret_access_key = read_secret();
@@ -159,6 +177,7 @@ pub fn save(s: &Settings) -> Result<(), String> {
         "url_format": s.url_format,
         "auto_convert": s.auto_convert.as_str(),
         "auto_scale": s.auto_scale,
+        "auto_date_mode": s.auto_date_mode,
     });
     let path = config_file()?;
     fs::write(&path, serde_json::to_string_pretty(&data).unwrap())

@@ -401,7 +401,7 @@ export function FileBrowser({
     setUploading(true);
     setUploadProgress({ done: 0, total: paths.length, phase: "checking", key: "" });
     try {
-      const items = await api.expandPaths(paths, prefixRef.current);
+      const items = await api.expandPaths(settings, paths, prefixRef.current);
       setUploadProgress({ done: 0, total: items.length, phase: "checking", key: "" });
 
       // Conflict check: cek tiap key sudah ada?

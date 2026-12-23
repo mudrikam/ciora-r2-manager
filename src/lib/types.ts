@@ -12,6 +12,7 @@ export type Settings = {
   publicBaseUrl: string;
   autoConvert: ConvertFormat;
   autoScale: number;
+  autoDateMode: "off" | "year" | "month" | "day";
   urlFormat: string;
 };
 
@@ -25,8 +26,16 @@ export const defaultSettings: Settings = {
   publicBaseUrl: "",
   autoConvert: "off",
   autoScale: 1,
+  autoDateMode: "off",
   urlFormat: DEFAULT_URL_TEMPLATE,
 };
+
+export const DATE_MODE_OPTIONS: { value: "off" | "year" | "month" | "day"; label: string; hint: string }[] = [
+  { value: "off", label: "Off", hint: "tanpa folder tanggal" },
+  { value: "year", label: "Tahun", hint: "2026/nama.png" },
+  { value: "month", label: "Bulan", hint: "2026/12/nama.png" },
+  { value: "day", label: "Tanggal", hint: "2026/12/23/nama.png" },
+];
 
 export const URL_FORMAT_VARIABLES: { token: string; desc: string }[] = [
   { token: "{base}", desc: "Public Base URL tanpa trailing slash" },

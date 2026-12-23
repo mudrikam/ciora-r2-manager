@@ -102,8 +102,8 @@ export const api = {
     rinvoke<{ source: string; name?: string } | null>("parse_clipboard_text", {
       text,
     }),
-  expandPaths: (paths: string[], prefix: string) =>
-    rinvoke<UploadItem[]>("expand_paths", { paths, prefix }),
+  expandPaths: (s: Settings, paths: string[], prefix: string) =>
+    rinvoke<UploadItem[]>("expand_paths", { s, paths, prefix }),
 };
 
 export type DirListing = { folders: string[]; files: FileEntry[] };
