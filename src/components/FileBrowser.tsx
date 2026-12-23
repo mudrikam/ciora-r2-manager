@@ -218,6 +218,7 @@ export function FileBrowser({
 
   useEffect(() => {
     refresh(prefix);
+    cancelPanelSelect();
     setSelectedKeys(new Set());
     setSelected(null);
     // Properties tidak boleh masih menunjuk item dari folder sebelumnya
@@ -337,6 +338,16 @@ export function FileBrowser({
     prefix.slice(0, prefix.slice(0, -1).lastIndexOf("/") + 1);
 
   // Multi-select ala Explorer: click=solo, ctrl=toggle, shift=range
+  // Panel select untuk FOLDER di-debounce 250ms: jika kedua klik datang
+  // (double-click = open), onSelect(folder) dibatalkan sehingga panel
+  // tidak pernah flash history -> properties -> history.
+  const panelSelectTimer = useRef<number | null>(null);
+  const cancelPanelSelect = () => {
+    if (panelSelectTimer.current !== null) {
+      window.clearTimeout(panelSelectTimer.current);
+      panelSelectTimer.current = null;
+    }
+  };
   const handleSelect = (row: Row, index: number, e: React.MouseEvent) => {
     // Setelah selesai drag internal: klik pertama diabaikan
     if (suppressClickRef.current) {
@@ -367,11 +378,15 @@ export function FileBrowser({
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
       // Click = select saja (pola Explorer). Masuk folder: double-click
       // atau Enter. Ini yang membuat rename/hapus folder bisa dijangkau.
-      onSelect(
-        row.type === "folder"
-          ? { type: "folder", key: row.key }
-          : { type: "file", key: row.key }
-      );
+      if (row.type === "folder") {
+        cancelPanelSelect();
+        panelSelectTimer.current = window.setTimeout(() => {
+          panelSelectTimer.current = null;
+          onSelect({ type: "folder", key: row.key });
+        }, 250);
+      } else {
+        onSelect({ type: "file", key: row.key });
+      }
     }
   };
 
@@ -1187,8 +1202,10 @@ export function FileBrowser({
                   onClick={(e) => handleSelect(row, i, e)}
                   onContextMenu={(e) => openCtxMenu(row, e)}
                   onDoubleClick={() => {
-                    if (isFolder) setPrefix(key);
-                    else if (isImage(name)) setPreviewKey(key);
+                    if (isFolder) {
+                      cancelPanelSelect();
+                      setPrefix(key);
+                    } else if (isImage(name)) setPreviewKey(key);
                   }}
                 >
                   <div className="flex h-[100px] w-full items-center justify-center overflow-hidden rounded-lg bg-[#0f0f12]">
@@ -1235,6 +1252,7 @@ export function FileBrowser({
                 onContextMenu={(e) => openCtxMenu(row, e)}
                 onDoubleClick={() => {
                   if (isFolder) {
+                    cancelPanelSelect();
                     setPrefix(key);
                   } else if (isImage(name)) {
                     setPreviewKey(key);
