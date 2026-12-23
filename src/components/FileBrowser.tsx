@@ -232,6 +232,18 @@ export function FileBrowser({
       phase: string;
     }>("upload-progress", (e) => {
       const p = e.payload;
+      // Event final bisa tiba SETELAH finally di handler upload membersihkan
+      // state (delivery async). Auto-clear saat batch selesai penuh.
+      if (p.phase === "uploaded" && p.total > 0 && p.uploaded >= p.total) {
+        setUploadProgress({
+          done: p.uploaded,
+          total: p.total,
+          phase: p.phase,
+          key: p.key,
+        });
+        window.setTimeout(() => setUploadProgress(null), 800);
+        return;
+      }
       setUploadProgress((prev) => ({
         done: p.phase === "uploaded" ? p.uploaded : (prev?.done ?? 0),
         total: p.total,
